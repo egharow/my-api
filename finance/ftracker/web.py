@@ -971,6 +971,18 @@ class App:
                 vault.save_login(company, person, fields, form.get("pin") or None)
                 fields = None
                 return self._redirect("/cards", f"{cardfetch.COMPANIES[company]['name']} login for {person} saved, encrypted on this computer.")
+            if path in ("/cards/pause", "/cards/resume"):
+                lid = form.get("id", "")
+                if not any(e["id"] == lid for e in vault.list_logins()):
+                    return self._redirect("/cards", "That login is not saved.", err=True)
+                cardfetch.set_paused(lid, path.endswith("pause"), "paused by you")
+                return self._redirect("/cards", "Paused: Fetch all cards skips it." if path.endswith("pause") else "Resumed.")
+            if path == "/cards/watch-downloads":
+                folder = watchfolder.downloads_folder()
+                if folder is None:
+                    return self._redirect("/cards", "Your Downloads folder was not found. Choose a folder on the Add statements page.", err=True)
+                watchfolder.set_folder(conn, self.home, str(folder))
+                return self._redirect("/cards", f"Watching {folder}: statements you download there are imported by themselves.")
             if path == "/cards/forget":
                 gone = vault.forget(form.get("id", ""))
                 return self._redirect("/cards", "Login forgotten." if gone else "That login was not saved.", err=not gone)

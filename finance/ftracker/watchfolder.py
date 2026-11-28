@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from . import importer, screens
-from .parsers.detect import PARSERS_VERSION
+from .parsers.detect import PARSERS_VERSION, Unrecognised, parse_file
 from .config import Home
 
 KEY = "watch_folder"
@@ -37,6 +37,23 @@ def set_folder(conn: sqlite3.Connection, home: Home, raw: str) -> str:
     conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (KEY, str(resolved)))
     conn.commit()
     return str(resolved)
+
+
+def downloads_folder() -> Path | None:
+    p = Path.home() / "Downloads"
+    return p if p.is_dir() else None
+
+
+def _is_downloads(root: Path) -> bool:
+    d = downloads_folder()
+    try:
+        return d is not None and root.resolve() == d.resolve()
+    except OSError:
+        return False
+
+
+MAX_DOWNLOAD_AGE_DAYS = 60            # in a Downloads folder, only recent files are looked at
+MAX_DOWNLOAD_BYTES = 30_000_000
 
 
 def clear(conn: sqlite3.Connection) -> None:
@@ -77,9 +94,14 @@ def scan(conn: sqlite3.Connection, home: Home, today: date | None = None, force:
     fresh: list[Path] = []
     pictures = 0
     stats = {"files": 0, "known": 0, "syncing": 0, "other": 0}
+    downloads = _is_downloads(root)           # a Downloads folder holds everything: only real statements are taken
     for p in sorted(root.iterdir()):
         try:
             if not p.is_file() or p.name.startswith(("~$", ".")):
+                continue
+            if downloads and p.suffix.lower() in screens.IMAGE_EXT:
+                continue                                                   # not every picture in Downloads is a balance screenshot
+            if downloads and (time.time() - p.stat().st_mtime > MAX_DOWNLOAD_AGE_DAYS * 86400 or p.stat().st_size > MAX_DOWNLOAD_BYTES):
                 continue
             if p.suffix.lower() in screens.IMAGE_EXT:                      # a screenshot of your balances: read when you open it
                 if time.time() - p.stat().st_mtime >= SETTLE_SECONDS and screens.safe_name(p.name) and p.stat().st_size <= screens.MAX_BYTES:
@@ -99,12 +121,22 @@ def scan(conn: sqlite3.Connection, home: Home, today: date | None = None, force:
             if digest in seen or conn.execute("SELECT 1 FROM source_files WHERE sha256 = ?", (digest,)).fetchone():
                 stats["known"] += 1
                 continue
+            if downloads:
+                try:
+                    parse_file(p)                                          # read in place: other files are never copied into the app
+                except Unrecognised:
+                    seen.add(digest)
+                    stats["other"] += 1
+                    continue
             fresh.append(p)
             seen.add(digest)
         except OSError:                                    # a file Windows will not let us open right now (open in Excel, still downloading)
             stats["locked"] = stats.get("locked", 0) + 1
 
     pic_msg = f"{pictures} screenshot(s) ready to check" if pictures else ""
+    if downloads and not fresh:
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (SEEN_KEY, json.dumps({"v": PARSERS_VERSION, "hashes": sorted(seen)})))
+        conn.commit()                                                      # other downloads are not read again on every look
     if not fresh:
         if pic_msg:
             _save(conn, pic_msg)

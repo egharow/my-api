@@ -2,7 +2,7 @@
 import time
 from html import escape as esc
 
-from . import cardfetch, charts, vault
+from . import cardfetch, charts, vault, watchfolder
 from .views import Ctx, _form, layout
 
 
@@ -57,12 +57,17 @@ def _logins_card(ctx: Ctx, logins: list, status: dict, ready: bool, busy: bool, 
     for e in logins:
         s = status.get(e["id"]) or {}
         last = (f'{"✔" if s.get("ok") else "✖"} {esc(s.get("at", "")[:16].replace("T", " "))}<div class="cap">{esc(s.get("message", ""))}</div>'
-                if s else '<span class="muted">never fetched</span>')
+                if s.get("at") else '<span class="muted">never fetched</span>')
+        paused = bool(s.get("paused"))
+        if paused:
+            last += f'<div class="cap"><b>⏸ Paused</b>: {esc(s.get("paused_reason", ""))}</div>'
         acts = (_form(ctx, "/cards/fetch", f'<input type="hidden" name="only" value="{esc(e["id"])}">{pin_in}'
                       f'<button class="quiet"{"" if ready and not busy else " disabled"}>Fetch only this</button>', "inline")
                 + " " + _form(ctx, "/cards/fetch", f'<input type="hidden" name="only" value="{esc(e["id"])}"><input type="hidden" name="show" value="1">{pin_in}'
                               f'<button class="quiet" title="Opens the card site in a window so you can watch, and type an SMS code if it asks"'
                               f'{"" if ready and not busy else " disabled"}>Fetch with the window open</button>', "inline")
+                + " " + (_form(ctx, "/cards/resume", f'<input type="hidden" name="id" value="{esc(e["id"])}"><button class="quiet">Resume</button>', "inline") if paused else
+                         _form(ctx, "/cards/pause", f'<input type="hidden" name="id" value="{esc(e["id"])}"><button class="quiet">Pause</button>', "inline"))
                 + f' <a class="btnlink quiet" href="/cards?edit={esc(e["id"])}#add">Change</a> '
                 + _form(ctx, "/cards/forget", f'<input type="hidden" name="id" value="{esc(e["id"])}"><button class="quiet">Forget</button>', "inline"))
         rows += (f'<tr><td><b>{esc(cardfetch.COMPANIES.get(e["company"], {}).get("name", e["company"]))}</b></td><td>{esc(e["person"])}</td>'
@@ -104,6 +109,22 @@ def _add_card(ctx: Ctx, edit: str, pin: bool) -> str:
             + _form(ctx, "/cards/save", inner, "stack") + ADD_JS + "</section>")
 
 
+def _downloads_card(ctx: Ctx, conn) -> str:
+    """For the cards that can't be fetched: download the statement yourself and the app imports it by itself."""
+    watched = watchfolder.get(conn)
+    dl = watchfolder.downloads_folder()
+    if watched and dl and watched == str(dl.resolve()):
+        state = f'<p>✔ Watching your Downloads folder (<span dir="ltr">{esc(watched)}</span>).</p>'
+        btn = ""
+    else:
+        state = (f'<p class="muted">Currently watching: <span dir="ltr">{esc(watched)}</span>. This would replace it.</p>' if watched else "")
+        btn = _form(ctx, "/cards/watch-downloads", f'<button{"" if dl else " disabled"}>Use my Downloads folder</button>', "inline")
+    return ('<section class="card" style="margin-bottom:12px"><h2>Cards you download yourself</h2>'
+            '<p class="muted">For Isracard and American Express: log in on their site yourself, press Download, and the app imports it by itself. '
+            'Only card and bank statements it can read are picked up; every other file in Downloads is left alone and never copied.</p>'
+            f'{state}{btn}</section>')
+
+
 def _pin_card(ctx: Ctx, pin: bool) -> str:
     if pin:
         inner = ('<label class="fld">Current PIN<input name="old" type="password" autocomplete="off" required></label>'
@@ -140,6 +161,7 @@ def cards_page(conn, ctx: Ctx, q: dict) -> str:
     refresh = "<script>setTimeout(function(){location.replace('/cards')},4000)</script>" if job["running"] else ""
     body = (CSS + refresh + head + broken + _job_card(job) + _setup_card(ctx, st, job["running"])
             + _logins_card(ctx, logins, cardfetch.last_status(), st["ready"], job["running"], pin)
+            + _downloads_card(ctx, conn)
             + (_add_card(ctx, q.get("edit", ""), pin) if st["vault"] else "")
             + (_pin_card(ctx, pin) if st["vault"] else "") + (_forget_all_card(ctx) if logins or vault.path().exists() else ""))
     return layout(conn, ctx, "/cards", "Fetch cards", body)

@@ -1,4 +1,5 @@
 import hashlib
+import os
 import json
 import time
 from datetime import date, datetime
@@ -330,3 +331,99 @@ def test_failure_shows_the_real_reason_but_never_the_login():
     msg = cardfetch.explain(res)
     assert "Details: GENERIC: login failed for ••• at form step 3" in msg and "458011" not in msg
     assert "Details" not in cardfetch.explain({"errorType": "INVALID_PASSWORD", "errorMessage": "x"})
+
+
+# ---- pausing and Downloads pickup ------------------------------------------------------------------------------------
+
+def _wait_job():
+    for _ in range(100):
+        if not cardfetch.JOB.snapshot()["running"]:
+            break
+        time.sleep(0.05)
+    return cardfetch.JOB.snapshot()
+
+
+def test_a_failed_login_is_paused_and_skipped_by_fetch_all_until_resumed(app, monkeypatch):
+    vault.save_login("max", "Ely", {"username": "u", "password": "p"})
+    vault.save_login("visaCal", "Ely", {"username": "u", "password": "p"})
+    calls = []
+
+    def fake(company, creds, start, show_browser=False):
+        calls.append(company)
+        return {"ok": False, "errorType": "INVALID_PASSWORD"} if company == "max" else fetched([site_txn("2026-09-03", "SUPER", -100.0, "1")])
+    monkeypatch.setattr(cardfetch, "run_scraper", fake)
+    monkeypatch.setattr(cardfetch, "setup_status", lambda: {"ready": True, "windows": True, "vault": True, "node_ok": True, "npm": True,
+                                                             "node_version": "24.1.0", "browser": "chrome", "installed": "6.13.0",
+                                                             "pinned": "6.13.0", "update_waiting": False})
+    post(app, "/cards/fetch", {})
+    job = _wait_job()
+    assert sorted(calls) == ["max", "visaCal"]
+    assert cardfetch.is_paused("max:Ely") and not cardfetch.is_paused("visaCal:Ely")
+    assert "paused now" in [r for r in job["results"] if r["id"] == "max:Ely"][0]["message"]
+    assert "Paused" in text(get(app, "/cards"))
+
+    calls.clear()
+    post(app, "/cards/fetch", {})                                    # fetch all: the paused one is not tried again
+    job = _wait_job()
+    assert calls == ["visaCal"]
+    assert [r["message"] for r in job["results"] if r["id"] == "max:Ely"] == ["paused, so skipped"]
+
+    post(app, "/cards/resume", {"id": "max:Ely"})
+    assert not cardfetch.is_paused("max:Ely")
+    monkeypatch.setattr(cardfetch, "run_scraper", lambda *a, **k: fetched([site_txn("2026-09-04", "CAFE", -9.0, "2")]))
+    post(app, "/cards/pause", {"id": "max:Ely"})
+    assert cardfetch.is_paused("max:Ely") and "paused by you" in cardfetch.last_status()["max:Ely"]["paused_reason"]
+    post(app, "/cards/fetch", {"only": "max:Ely"})                   # fetch only this always tries, and a success resumes it
+    _wait_job()
+    assert not cardfetch.is_paused("max:Ely")
+
+
+def test_computer_side_problems_do_not_pause_a_login():
+    vault.save_login("max", "Ely", {"username": "u", "password": "p"})
+    assert not cardfetch.is_paused("max:Ely")
+    assert "SETUP" in cardfetch.NO_PAUSE and "VAULT" in cardfetch.NO_PAUSE
+
+
+def test_downloads_folder_only_takes_real_statements(home, conn, monkeypatch, tmp_path):
+    from ftracker import watchfolder
+    fake_home = tmp_path / "winhome"
+    dl = fake_home / "Downloads"
+    dl.mkdir(parents=True)
+    monkeypatch.setattr(watchfolder.Path, "home", classmethod(lambda cls: fake_home))
+    real, other, picture = dl / "statement.xlsx", dl / "invoice.pdf", dl / "photo.png"
+    real.write_bytes(b"real"); other.write_bytes(b"invoice"); picture.write_bytes(b"png")
+    for f in (real, other, picture):
+        os.utime(f, (time.time() - 60,) * 2)
+    old = dl / "old.xlsx"; old.write_bytes(b"old"); os.utime(old, (time.time() - 90 * 86400,) * 2)
+    from ftracker.parsers.detect import Unrecognised
+    parsed = {"statement.xlsx": card_file(issuer="isracard", last4="6097")}
+
+    def reader(path):
+        if path.name not in parsed:
+            raise Unrecognised("not a statement")
+        return parsed[path.name.replace("-1", "")]
+    monkeypatch.setattr(watchfolder, "parse_file", reader)
+    monkeypatch.setattr(importer, "parse_file", reader)
+    watchfolder._last_scan["t"] = 0.0
+    watchfolder.set_folder(conn, home, str(dl))
+    msg = watchfolder.scan(conn, home, date(2026, 10, 5), force=True)
+    assert "1 new statement(s) imported" in msg
+    assert [p.name for p in home.inbox.iterdir() if p.is_file()] == []           # imported and filed, nothing else was copied in
+    assert not (home.unrecognised / "invoice.pdf").exists() and not any(home.unrecognised.glob("*")) if home.unrecognised.exists() else True
+    assert other.exists() and picture.exists() and real.exists()               # the originals are never touched
+
+
+def test_the_page_offers_the_downloads_folder(app, conn, monkeypatch, tmp_path):
+    from ftracker import watchfolder
+    fake_home = tmp_path / "winhome"
+    (fake_home / "Downloads").mkdir(parents=True)
+    monkeypatch.setattr(watchfolder.Path, "home", classmethod(lambda cls: fake_home))
+    assert "Use my Downloads folder" in text(get(app, "/cards"))
+    res = post(app, "/cards/watch-downloads", {})
+    assert res.status == 303
+    c = __import__("ftracker.db", fromlist=["connect"]).connect(app.home.db_path)
+    try:
+        assert watchfolder.get(c) == str((fake_home / "Downloads").resolve())
+    finally:
+        c.close()
+    assert "Watching your Downloads folder" in text(get(app, "/cards"))
