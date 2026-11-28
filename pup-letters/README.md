@@ -1,16 +1,31 @@
 # Pup Letters
 
-Letter, tracing and spelling game for a 4-year-old (Paw Patrol themed with placeholder emoji art). See `SPEC.md`.
+A letter, tracing and spelling game for a 4-year-old, with a Paw Patrol theme (emoji placeholder art). The full design and build status are in `SPEC.md`.
 
 ## Run
-Open `index.html` in Chrome or Edge (double-click), or from this folder: `python3 -m http.server 8000` and visit http://localhost:8000.
-Progress is stored in the browser (localStorage). Parent dashboard: "Grown-ups" button (answer the math question).
+- Double-click `index.html` to open it in **Microsoft Edge** (best free voice) or Chrome.
+- Or, from this folder: `python3 -m http.server 8000`, then open http://localhost:8000.
+- Press ⛶ for full screen. Progress is saved in this browser on this laptop. Use Grown-ups → Backup to save a copy.
+- Grown-ups button: answer the math question to see progress and change settings (name, voice, speed, daily limit, extra words).
+- Trackpad tip: "Easy tracing" is on, so he just moves the pointer along the letter without holding the button. Turn on tap-to-click in the laptop's trackpad settings.
 
-## Games (v1)
-Meet the Letter (Chase), Trace (Marshall), Letter Pop (Skye), Spell It (Zuma, starts with his name), Keyboard Explorer (Everest).
+## Activities
+| Pup | Activity |
+|---|---|
+| Chase | Meet a letter |
+| Marshall | Trace big and little letters (plus the ✏️ name button) |
+| Skye | Letter balloon pop |
+| Rubble | Starts with… |
+| Rocky | Memory match |
+| Zuma | Spell it (his name first) |
+| Everest | Find the key |
+
+▶ Play runs a mixed 7-step mission, then a sticker reward.
+
+## Files
+`js/store.js` progress · `js/voice.js` speech and sound effects · `js/letters.js` letter data and stroke paths · `js/games.js` activities · `js/app.js` screens.
 
 ## TODO
-- **Replace the voice.** Currently the browser's built-in speech (best installed voice, picked automatically; choose another in Grown-ups). Plan: generate neural-TTS or recorded audio files and map text to file in `Voice.files` (js/voice.js).
-- Replace emoji placeholders with original/own artwork.
-- Later games from SPEC.md: Memory Match, Rhyme Time, Sound Safari, Song Parade, lowercase, daily missions.
-- Move into its own repo.
+- **Replace the voice** (reminder set). Generate neural-TTS or recorded audio, put it in `audio/`, and map text to file in `Voice.files` (`js/voice.js`).
+- Replace the emoji placeholders with original artwork.
+- More games (song, rhymes, missing letter), PWA install, and move this to its own repo.

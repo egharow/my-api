@@ -2,7 +2,7 @@
 html,body{margin:0;height:100%;font-family:"Comic Sans MS","Chalkboard SE","Trebuchet MS",sans-serif;background:linear-gradient(#bfe6ff,#e9f7ff 60%,#c8f0c0);color:#17324d;user-select:none}
 #app{min-height:100%;display:flex;flex-direction:column}
 header{display:flex;align-items:center;gap:16px;padding:10px 20px;background:#ffd54f;border-bottom:4px solid #f9a825}
-header .logo{font-size:28px}.hi{font-size:22px;flex:1}.treats{font-size:24px;font-weight:bold}
+header .logo{font-size:28px}.pill{font-size:22px;font-weight:bold;background:#fff8;border-radius:16px;padding:2px 12px}.hi{font-size:22px;flex:1}
 .btn{font:inherit;font-size:20px;padding:10px 20px;border:0;border-radius:18px;background:#fff;box-shadow:0 4px 0 #b9c8d6;cursor:pointer}
 .btn:active{transform:translateY(3px);box-shadow:none}.btn.small{font-size:16px;padding:6px 12px}.btn.big{font-size:28px;padding:14px 32px}
 .btn.go{background:#43a047;color:#fff;box-shadow:0 4px 0 #2e7d32}.btn.warn{background:#e53935;color:#fff;box-shadow:0 4px 0 #b71c1c}
@@ -22,11 +22,12 @@ header .logo{font-size:28px}.hi{font-size:22px;flex:1}.treats{font-size:24px;fon
 .cap{background:#fff;border-radius:18px;padding:10px 18px;font-size:24px;min-width:200px}
 canvas{background:#fff;border-radius:28px;box-shadow:0 6px 0 #b9c8d6}
 .row{display:flex;gap:10px}
-.meet{text-align:center}.bigletter{font-size:min(36vh,300px);font-weight:bold;color:#e53935;line-height:1}.bigletter small{font-size:.5em;color:#3a7bd5;margin-left:.2em}
+.meet{text-align:center}.bigletter{background:none;border:0;cursor:inherit;font-family:inherit;font-size:min(36vh,300px);font-weight:bold;color:#e53935;line-height:1}.bigletter small{font-size:.5em;color:#3a7bd5;margin-left:.2em}
 .meetword{font-size:44px;margin:8px}.meetword span{font-size:80px;margin-right:12px}
 .sky{position:relative;flex:1;width:100%;min-height:55vh;overflow:hidden}
 .balloon{position:absolute;bottom:-120px;width:110px;height:130px;border:0;border-radius:50% 50% 48% 48%;color:#fff;font:bold 60px "Trebuchet MS",sans-serif;cursor:pointer;animation:rise linear infinite;box-shadow:inset -8px -8px 0 rgba(0,0,0,.12)}
 @keyframes rise{from{bottom:-140px}to{bottom:105%}}
+.sky:hover .balloon:hover{animation-play-state:paused}
 .balloon.popped{animation:none;transform:scale(1.6);opacity:0;transition:.4s}.balloon.wobble{transform:rotate(18deg)}
 .glow{outline:6px solid #ffeb3b;box-shadow:0 0 24px 8px #ffeb3b}
 .spell{text-align:center}.pic{font-size:120px}.slots{display:flex;gap:14px;justify-content:center;margin:10px}
@@ -47,3 +48,40 @@ canvas{background:#fff;border-radius:28px;box-shadow:0 6px 0 #b9c8d6}
 .small{font-size:14px;color:#456}.modal{position:fixed;inset:0;background:#0007;display:grid;place-items:center}
 .dash{padding:16px 24px;max-width:900px;margin:auto;display:flex;flex-direction:column;gap:10px;background:#fff9;border-radius:20px}
 .dash table{border-collapse:collapse;width:100%}.dash td,.dash th{padding:3px 8px;border-bottom:1px solid #cfd}.bar{display:inline-block;width:100px;height:10px;background:#dde;border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:#43a047}
+/* v0.3 */
+body,button,canvas,label{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Ccircle cx='20' cy='20' r='13' fill='%23ff7043' stroke='white' stroke-width='4'/%3E%3C/svg%3E") 20 20,pointer}
+input,select{cursor:auto}
+.hi{flex:1}
+.toprow{display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:center}
+.namebtn{background:#fff3c4}
+.pupcard{width:150px}.pupcard span{font-size:52px}
+.slot i{color:#cfd8e3;font-style:normal}
+.slot.filled{color:#e53935}
+.key.pressed{transform:translateY(3px);box-shadow:none}
+.pics{display:flex;gap:28px;justify-content:center;margin-top:10px}
+.piccard{width:200px;height:200px;border:0;border-radius:28px;background:#fff;box-shadow:0 6px 0 #b9c8d6;display:flex;flex-direction:column;align-items:center;justify-content:center;font:inherit}
+.piccard span{font-size:110px;line-height:1.1}.piccard small{font-size:20px;color:#678}
+.piccard.good{background:#c8e6c9}.wobble{animation:wob .4s}
+@keyframes wob{25%{transform:rotate(-8deg)}75%{transform:rotate(8deg)}}
+.memory{display:grid;grid-template-columns:repeat(3,150px);gap:18px;margin-top:10px}
+.mcard{height:150px;border:0;border-radius:22px;background:#43a047;box-shadow:0 6px 0 #2e7d32;font:bold 80px "Trebuchet MS",sans-serif;color:#17324d;position:relative}
+.mcard .front{display:none}.mcard .back{color:#fff;font-size:60px}
+.mcard.up{background:#fff;box-shadow:0 6px 0 #b9c8d6;animation:flip .25s}
+@keyframes flip{from{transform:scaleX(.1)}to{transform:scaleX(1)}}
+.mcard.up .front{display:inline}.mcard.up .back{display:none}
+.mcard.done{background:#c8e6c9;box-shadow:0 6px 0 #81c784}
+.stickerreveal{font-size:120px;background:none;border:0;animation:bounce 1s infinite}
+.stickerreveal.open{animation:spin .7s 1}
+@keyframes bounce{50%{transform:translateY(-14px)}}@keyframes spin{from{transform:scale(.2) rotate(-200deg)}to{transform:scale(1) rotate(0)}}
+.book{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:16px;padding:24px;max-width:1000px;margin:auto;width:100%}
+.stk{font-size:72px;text-align:center;background:#fff;border-radius:24px;padding:10px;box-shadow:0 5px 0 #b9c8d6;opacity:.35}
+.stk.on{opacity:1}.stk.wiggle{animation:wob .5s}
+.napemoji{font-size:110px}
+.stats{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+.stats>div{background:#fff;border-radius:16px;padding:10px 16px;text-align:center}.stats b{font-size:28px;display:block}
+.week{display:flex;gap:6px;align-items:flex-end}.day{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:120px}
+.day i{width:22px;background:#42a5f5;border-radius:4px;min-height:2px}.day small{font-size:11px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (prefers-reduced-motion:reduce){.confetti,.stickerreveal{animation:none!important}.balloon{animation-duration:40s!important}}
+html{background:linear-gradient(#bfe6ff,#e9f7ff 60%,#c8f0c0) fixed}body{background:none}
+.dash label.btn{display:inline-flex}.grid label.wide{grid-column:1/-1}

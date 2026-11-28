@@ -1,128 +1,226 @@
-// App shell: setup, hub, session runner, rewards, parent dashboard.
+// App shell: setup, hub, session runner, rewards, sticker book, nap time, parent dashboard.
 (() => {
   const $app = document.getElementById('app');
-  const D = Store.data();
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let D = Store.data();
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const NAME = () => D.profile ? D.profile.name : '';
   const SAY = () => D.profile ? (D.profile.say || D.profile.name) : '';
-  let cleanup = () => {};
+  const nameLetters = () => NAME().toUpperCase().split('').filter(c => /[A-Z]/.test(c));
 
-  const SKILL = { meet: 'rec', trace: 'trace', pop: 'rec', keyboard: 'rec', spell: 'spell' };
+  const SKILL = { meet: 'rec', trace: 'trace', pop: 'rec', sound: 'sound', memory: 'rec', keyboard: 'rec', spell: 'spell' };
+  const STICKERS = '🐶🐕🦴🚒🚁🚤🚧♻️❄️🏆⭐🌈🦁🐘🐳🦊🦓🐙🍕🍦🎈🚀🌟🐾🏅🎉🐢🦖🐝🦋'.match(/\p{Extended_Pictographic}️?/gu);
   const BADGES = [
     { id: 'trace1', label: 'First Trace', icon: '✏️', ok: () => Object.values(D.letters).some(l => l.trace > 0) },
-    { id: 'name', label: 'Name Master', icon: '🏅', ok: () => D.profile && D.profile.name.toUpperCase().split('').filter(c => /[A-Z]/.test(c)).every(c => Store.total(c) >= 3) },
+    { id: 'name', label: 'Name Master', icon: '🏅', ok: () => nameLetters().length > 0 && nameLetters().every(c => Store.total(c) >= 3) },
     { id: 'speller', label: 'Super Speller', icon: '🔤', ok: () => Object.keys(D.words).length >= 3 },
     { id: 'pop', label: 'Balloon Pro', icon: '🎈', ok: () => D.log.filter(x => x.activity === 'pop').length >= 10 },
-    { id: 'treats25', label: '25 Treats', icon: '🦴', ok: () => D.treats >= 25 },
+    { id: 'little', label: 'Little Letters', icon: '🔡', ok: () => Object.values(D.letters).filter(l => l.lower > 0).length >= 3 },
+    { id: 'streak3', label: '3-Day Streak', icon: '🔥', ok: () => Store.streak() >= 3 },
+    { id: 'stickers10', label: '10 Stickers', icon: '📒', ok: () => D.stickers.length >= 10 },
     { id: 'half', label: 'Half the ABCs', icon: '⭐', ok: () => Letters.ORDER.filter(L => Store.total(L) >= 3).length >= 13 },
   ];
-  function newBadges() {
-    const got = [];
-    BADGES.forEach(b => { if (!D.badges.includes(b.id) && b.ok()) { D.badges.push(b.id); got.push(b); } });
-    Store.save(); return got;
-  }
-  const stars = L => Math.min(3, Math.floor(Store.total(L) / 2.5));
+  const newBadges = () => { const got = BADGES.filter(b => !D.badges.includes(b.id) && b.ok()); got.forEach(b => D.badges.push(b.id)); Store.save(); return got; };
+  const stars = L => Math.min(3, Math.floor(Store.total(L) / 3));
 
-  function go(fn) { cleanup(); cleanup = () => {}; Voice.stop(); fn(); }
+  // ---------- navigation: every screen change bumps the token so stale timers/callbacks are ignored ----------
+  let token = 0, cleanup = () => {};
+  function go(fn) { token++; try { cleanup(); } catch (e) {} cleanup = () => {}; idle.stop(); Voice.stop(); document.querySelectorAll('.modal').forEach(m => m.remove()); fn(); }
+
+  // ---------- idle re-prompt: repeat the instruction if nothing happens for a while ----------
+  const idle = (() => {
+    let t = 0, el = null, n = 0;
+    const arm = () => { clearTimeout(t); if (el) t = setTimeout(() => { if (el && el.isConnected && el._prompt && n < 3) { n++; Voice.say(el._prompt); } arm(); }, 15000); };
+    const poke = () => { n = 0; arm(); };
+    document.addEventListener('pointerdown', poke); document.addEventListener('keydown', poke);
+    return { start(e) { el = e; poke(); }, stop() { clearTimeout(t); el = null; } };
+  })();
+
+  // ---------- time limit ----------
+  let bonusUntil = 0;
+  const overLimit = () => D.settings.limitMin > 0 && Store.todayMs() > D.settings.limitMin * 60000 && Date.now() > bonusUntil;
+
+  function header(inner) { return `<header>${inner}</header>`; }
 
   // ---------- Setup ----------
   function setup() {
-    $app.innerHTML = `<div class="card setup"><h1>🐾 Pup Letters</h1><p>Who is playing?</p>
-      <label>Name <input id="n" value="Lavi"></label>
-      <label>How it sounds <input id="s" value="Lah-vee"></label>
-      <p class="small">Tip: spell it how it should be said, like "Lah-vee". Change it later in Grown-ups.</p>
-      <button class="btn go big" id="start">Let's go!</button></div>`;
-    document.getElementById('start').onclick = () => {
-      D.profile = { name: document.getElementById('n').value.trim() || 'Friend', say: document.getElementById('s').value.trim() || document.getElementById('n').value.trim(), buddy: 'chase' };
-      Store.save(); Voice.say(`Hi ${SAY()}! Let's play with the pups!`); hub();
-    };
-  }
-
-  // ---------- Hub ----------
-  function hub() {
     go(() => {
-      const P = Games.PUPS;
-      $app.innerHTML = `<header><b class="logo">🐾 Pup Letters</b><span class="hi">Hi ${esc(NAME())}!</span>
-        <span class="treats">🦴 ${D.treats}</span><button class="btn small" id="parent">👪 Grown-ups</button></header>
-        <main class="hub"><button class="btn go play" id="play">▶ Play!</button>
-        <div class="pups">${Object.keys(P).map(k => `<button class="pupcard" data-k="${k}" style="--c:${P[k].color}"><span>${P[k].emoji}</span><b>${P[k].name}</b><small>${P[k].job}</small></button>`).join('')}</div>
-        <div class="map">${Letters.ORDER.slice().sort().map(L => `<button class="mapl ${Letters.pool().includes(L) ? '' : 'locked'}" data-l="${L}">${L}<i>${'★'.repeat(stars(L))}${'☆'.repeat(3 - stars(L))}</i></button>`).join('')}</div>
-        <div class="shelf">${BADGES.map(b => `<span class="badge ${D.badges.includes(b.id) ? 'on' : ''}" title="${b.label}">${b.icon}<small>${b.label}</small></span>`).join('')}</div></main>`;
-      document.getElementById('parent').onclick = parent;
-      document.getElementById('play').onclick = () => session(['meet', 'trace', 'pop', 'keyboard', 'spell', 'trace']);
-      const map = { chase: 'meet', marshall: 'trace', skye: 'pop', zuma: 'spell', everest: 'keyboard' };
-      $app.querySelectorAll('.pupcard').forEach(c => c.onclick = () => { const k = map[c.dataset.k]; session(Array(k === 'spell' ? 2 : 3).fill(k)); });
-      $app.querySelectorAll('.mapl').forEach(b => b.onclick = () => session(['meet', 'trace'], b.dataset.l));
+      $app.innerHTML = `<div class="card setup"><h1>🐾 Pup Letters</h1><p>Grown-up: who is playing?</p>
+        <label>Name <input id="n" value="Lavi" maxlength="12"></label>
+        <label>How it sounds <input id="s" value="Lah-vee" maxlength="30"></label>
+        <p class="small">Spell it how it should be said, like "Lah-vee". Press 🔊 to check. You can change it later in Grown-ups.</p>
+        <p><button class="btn" id="test">🔊 Test</button> <button class="btn go big" id="start">Let's go!</button></p></div>`;
+      const v = id => document.getElementById(id).value.trim();
+      document.getElementById('test').onclick = () => Voice.say(`Hi ${v('s') || v('n')}!`);
+      document.getElementById('start').onclick = () => {
+        D.profile = { name: v('n') || 'Friend', say: v('s') || v('n') || 'Friend' };
+        Store.save(); hub(true);
+      };
     });
   }
 
-  // ---------- Session runner ----------
-  function session(plan, fixed) {
+  // ---------- Hub ----------
+  function hub(greet) {
     go(() => {
-      let i = 0, earned = 0, last = null;
-      const kind = plan[0], again = () => session(plan, fixed);
+      const P = Games.PUPS, pool = Letters.pool(), streak = Store.streak();
+      $app.innerHTML = header(`<b class="logo">🐾 Pup Letters</b><span class="hi">Hi ${esc(NAME())}!</span>
+          ${streak ? `<span class="pill" title="Days in a row">🔥 ${streak}</span>` : ''}<span class="pill">🦴 ${D.treats}</span>
+          <button class="btn small" id="fs" title="Full screen">⛶</button><button class="btn small" id="parent">👪 Grown-ups</button>`) +
+        `<main class="hub">
+          <div class="toprow"><button class="btn go play" id="play">▶ Play!</button>
+            <button class="btn big namebtn" id="name">✏️ ${esc(NAME())}</button>
+            <button class="btn big" id="book">📒 ${D.stickers.length}</button></div>
+          <div class="pups">${Object.keys(P).map(k => `<button class="pupcard" data-k="${k}" style="--c:${P[k].color}"><span>${P[k].emoji}</span><b>${P[k].name}</b><small>${P[k].job}</small></button>`).join('')}</div>
+          <div class="map">${Letters.ORDER.slice().sort().map(L => `<button class="mapl ${pool.includes(L) ? '' : 'locked'}" data-l="${L}">${L}<i>${'★'.repeat(stars(L))}${'☆'.repeat(3 - stars(L))}</i></button>`).join('')}</div>
+          <div class="shelf">${BADGES.map(b => `<span class="badge ${D.badges.includes(b.id) ? 'on' : ''}">${b.icon}<small>${b.label}</small></span>`).join('')}</div></main>`;
+      const $ = id => document.getElementById(id);
+      $('parent').onclick = () => gate(dashboard);
+      $('fs').onclick = () => { const de = document.documentElement; document.fullscreenElement ? document.exitFullscreen() : de.requestFullscreen && de.requestFullscreen().catch(() => {}); };
+      $('play').onclick = () => session(playPlan());
+      $('name').onclick = () => session(nameLetters().map((L, i) => ({ act: 'trace', L, lower: i > 0 })));
+      $('book').onclick = stickerBook;
+      $app.querySelectorAll('.pupcard').forEach(c => {
+        const p = P[c.dataset.k];
+        c.onclick = () => session(Array(p.act === 'spell' || p.act === 'memory' ? 2 : 3).fill(p.act));
+        c.onmouseenter = () => Voice.say(`${p.name}. ${p.job.replace('…', '')}`);
+      });
+      $app.querySelectorAll('.mapl').forEach(b => b.onclick = () => session([{ act: 'meet', L: b.dataset.l }, { act: 'trace', L: b.dataset.l }, { act: 'sound', L: b.dataset.l }]));
+      if (greet) Voice.say(`Hi ${SAY()}! The pups need your help! Press the green Play button!`);
+    });
+  }
+  function playPlan() {
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+    return ['meet', 'trace', 'pop', 'sound', 'trace', pick(['memory', 'keyboard']), 'spell'];
+  }
+
+  // ---------- Session runner ----------
+  function session(plan) {
+    go(() => {
+      const my = token; let i = 0, earned = 0, last = null;
       const next = () => {
-        if (i >= plan.length) return reward(earned, again);
-        const act = plan[i], L = fixed || Letters.pick(SKILL[act], last); last = L;
-        $app.innerHTML = `<header><button class="btn small" id="home">🏠</button><div class="dots">${plan.map((_, j) => `<i class="${j < i ? 'on' : j === i ? 'now' : ''}"></i>`).join('')}</div><span class="treats">🦴 ${D.treats}</span></header><main id="act"></main>`;
-        document.getElementById('home').onclick = hub;
-        const el = document.getElementById('act');
-        cleanup = Games[act](el, L, result => {
-          if (act !== 'spell') Store.record(act, L, result, SKILL[act], L); else Store.record('spell', 'word', result);
-          D.treats++; earned++; Store.save(); i++; cleanup(); cleanup = () => {}; next();
-        });
+        if (my !== token) return;
+        if (overLimit()) return nap();
+        if (i >= plan.length) return reward(earned, () => session(plan));
+        const step = typeof plan[i] === 'string' ? { act: plan[i] } : plan[i];
+        const act = step.act, L = step.L || Letters.pick(SKILL[act], last); last = L;
+        const lower = step.lower != null ? step.lower : act === 'trace' && Store.letter(L).trace >= 3 && Math.random() < 0.5;
+        const skill = act === 'trace' && lower ? 'lower' : SKILL[act];
+        $app.innerHTML = header(`<button class="btn small" id="home">🏠</button><div class="dots">${plan.map((_, j) => `<i class="${j < i ? 'on' : j === i ? 'now' : ''}"></i>`).join('')}</div><span class="pill">🦴 ${D.treats}</span>`) + `<main id="act"></main>`;
+        document.getElementById('home').onclick = () => hub();
+        const el = document.getElementById('act'), t0 = Date.now();
+        cleanup = Games[act](el, L, (result, info = {}) => {
+          if (my !== token) return;
+          if (!info.scored) Store.score(L, skill, result);
+          Store.log(act, info.item || (lower ? L.toLowerCase() : L), result);
+          Store.addTime(Math.min(Date.now() - t0, 180000));
+          D.treats++; earned++; Store.save(); i++;
+          try { cleanup(); } catch (e) {} cleanup = () => {};
+          next();
+        }, { lower });
+        idle.start(el);
       };
       next();
     });
   }
 
   function reward(earned, again) {
-    const got = newBadges();
-    $app.innerHTML = `<main class="reward"><div class="confetti">${'🎉⭐🦴🐾🎈'.repeat(6).split(/(?:)/u).map((c, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * 0.3}s">${c}</i>`).join('')}</div>
-      <h1>Mission complete!</h1><p class="bigp">Great job, ${esc(NAME())}!</p><p class="bigp">🦴 +${earned}</p>
-      ${got.map(b => `<p class="newbadge">${b.icon} New badge: ${b.label}!</p>`).join('')}
-      <button class="btn go big" id="again">Play again</button> <button class="btn big" id="home">🏠 Home</button></main>`;
-    Sfx.win(); Voice.say(`Mission complete! Great job, ${SAY()}! You earned ${earned} pup treats!`);
-    document.getElementById('again').onclick = again; document.getElementById('home').onclick = hub;
-  }
-
-  // ---------- Parent dashboard ----------
-  function parent() {
-    const a = 3 + Math.floor(Math.random() * 6), b = 3 + Math.floor(Math.random() * 6);
-    const gate = document.createElement('div'); gate.className = 'modal';
-    gate.innerHTML = `<div class="card"><h2>Grown-ups only</h2><p>What is ${a} + ${b}?</p><input id="ans" type="number"> <button class="btn go" id="ok">OK</button> <button class="btn" id="x">Cancel</button></div>`;
-    document.body.appendChild(gate);
-    gate.querySelector('#x').onclick = () => gate.remove();
-    gate.querySelector('#ok').onclick = () => { if (+gate.querySelector('#ans').value === a + b) { gate.remove(); dashboard(); } else gate.querySelector('p').textContent = 'Try again: ' + a + ' + ' + b; };
-  }
-  function dashboard() {
     go(() => {
-      const rows = Letters.ORDER.slice().sort().map(L => { const l = D.letters[L] || { rec: 0, trace: 0, spell: 0, hints: 0 };
-        return `<tr><td>${L}</td><td>${bar(l.rec)}</td><td>${bar(l.trace)}</td><td>${bar(l.spell)}</td><td>${l.hints}</td></tr>`; }).join('');
-      const bar = v => `<span class="bar"><i style="width:${v * 20}%"></i></span>`;
-      const hard = Object.entries(D.letters).filter(([, l]) => l.hints > 0).sort((a, b) => b[1].hints - a[1].hints).slice(0, 5).map(([L]) => L).join(', ') || '—';
-      const days = new Set(D.log.map(x => new Date(x.ts).toDateString())).size;
-      const voices = Voice.voices();
-      $app.innerHTML = `<header><button class="btn small" id="home">🏠</button><b>Grown-ups: ${esc(NAME())}'s progress</b></header>
-        <main class="dash"><p>Activities done: <b>${D.log.length}</b> · Days played: <b>${days}</b> · Treats: <b>${D.treats}</b> · Letters unlocked: <b>${Letters.pool().length}/26</b></p>
-        <p>Needs practice: <b>${hard}</b></p>
-        <table><tr><th></th><th>Know it</th><th>Trace</th><th>Spell</th><th>Hints</th></tr>${rows}</table>
-        <h3>Settings</h3>
-        <label>Name <input id="n" value="${esc(NAME())}"></label> <label>Pronounced <input id="s" value="${esc(SAY())}"></label>
-        <label>Voice <select id="v"><option value="">Auto (best available)</option>${voices.map(v => `<option ${v.name === D.settings.voiceName ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
-        <label>Speed <input id="r" type="range" min="0.6" max="1.1" step="0.05" value="${D.settings.rate}"></label>
-        <label><input id="m" type="checkbox" ${D.settings.muted ? 'checked' : ''}> Mute voice</label>
-        <p><button class="btn" id="test">🔊 Test voice</button> <button class="btn go" id="save">Save</button> <button class="btn warn" id="reset">Reset all progress</button></p>
-        <p class="small">Voice note: currently using the browser's built-in voice. Planned: replace with recorded/neural voice files (see README).</p></main>`;
-      document.getElementById('home').onclick = hub;
-      const apply = () => { D.profile.name = document.getElementById('n').value.trim() || D.profile.name; D.profile.say = document.getElementById('s').value.trim() || D.profile.name;
-        D.settings.voiceName = document.getElementById('v').value; D.settings.rate = +document.getElementById('r').value; D.settings.muted = document.getElementById('m').checked; Store.save(); };
-      document.getElementById('test').onclick = () => { apply(); Voice.say(`Hi ${SAY()}! Ready to play with the pups?`); };
-      document.getElementById('save').onclick = () => { apply(); hub(); };
-      document.getElementById('reset').onclick = () => { if (confirm('Erase all progress?')) { Store.reset(); location.reload(); } };
+      const owned = new Set(D.stickers), fresh = STICKERS.filter(s => !owned.has(s));
+      const sticker = (fresh.length ? fresh : STICKERS)[Math.floor(Math.random() * (fresh.length || STICKERS.length))];
+      D.stickers.push(sticker); Store.save();
+      const got = newBadges();
+      $app.innerHTML = `<main class="reward"><div class="confetti">${[...'🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈'].filter(c => c.trim()).map((c, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * 0.4}s">${c}</i>`).join('')}</div>
+        <h1>Mission complete!</h1><p class="bigp">Great job, ${esc(NAME())}! 🦴 +${earned}</p>
+        <button class="stickerreveal" id="reveal" title="Open your sticker">🎁</button>
+        ${got.map(b => `<p class="newbadge">${b.icon} New badge: ${b.label}!</p>`).join('')}
+        <p><button class="btn go big" id="again">Play again</button> <button class="btn big" id="home">🏠 Home</button></p></main>`;
+      Sfx.win(); Voice.say(`Mission complete! Great job, ${SAY()}! Click the present to get your sticker!`);
+      const r = document.getElementById('reveal');
+      r.onclick = () => { if (r.classList.contains('open')) return; r.classList.add('open'); r.textContent = sticker; Sfx.win(); Voice.say(`A new sticker for your sticker book!`); };
+      document.getElementById('again').onclick = again; document.getElementById('home').onclick = () => hub();
     });
   }
 
-  if (window.speechSynthesis) speechSynthesis.getVoices();
+  function stickerBook() {
+    go(() => {
+      const owned = new Set(D.stickers);
+      $app.innerHTML = header(`<button class="btn small" id="home">🏠</button><b class="logo">📒 ${esc(NAME())}'s Sticker Book</b>`) +
+        `<main class="book">${STICKERS.map(s => `<span class="stk ${owned.has(s) ? 'on' : ''}">${owned.has(s) ? s : '❔'}</span>`).join('')}</main>`;
+      document.getElementById('home').onclick = () => hub();
+      $app.querySelectorAll('.stk.on').forEach(s => s.onclick = () => { Sfx.pop(); s.classList.add('wiggle'); setTimeout(() => s.classList.remove('wiggle'), 600); });
+      Voice.say(`You have ${owned.size} stickers!`);
+    });
+  }
+
+  function nap() {
+    go(() => {
+      $app.innerHTML = `<main class="reward"><div class="napemoji">😴🐶💤</div><h1>The pups need a nap!</h1><p class="bigp">Great playing today, ${esc(NAME())}. See you tomorrow!</p>
+        <p><button class="btn small" id="more">👪 Grown-up: 10 more minutes</button></p></main>`;
+      Voice.say(`The pups are sleepy! Great playing today, ${SAY()}! Let's play again tomorrow!`);
+      document.getElementById('more').onclick = () => gate(() => { bonusUntil = Date.now() + 10 * 60000; hub(); });
+    });
+  }
+
+  // ---------- Parent gate + dashboard ----------
+  function gate(then) {
+    const a = 3 + Math.floor(Math.random() * 6), b = 3 + Math.floor(Math.random() * 6);
+    const m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = `<div class="card"><h2>Grown-ups only</h2><p>What is ${a} + ${b}?</p><p><input id="ans" type="number" inputmode="numeric"> <button class="btn go" id="ok">OK</button> <button class="btn" id="x">Cancel</button></p></div>`;
+    document.body.appendChild(m);
+    const ans = m.querySelector('#ans'); ans.focus();
+    const ok = () => { if (+ans.value === a + b) { m.remove(); then(); } else { m.querySelector('p').textContent = `Try again: ${a} + ${b}`; ans.value = ''; } };
+    m.querySelector('#ok').onclick = ok; ans.onkeydown = e => { if (e.key === 'Enter') ok(); e.stopPropagation(); };
+    m.querySelector('#x').onclick = () => m.remove();
+  }
+
+  function dashboard() {
+    go(() => {
+      const bar = v => `<span class="bar"><i style="width:${(v || 0) * 20}%"></i></span>`;
+      const rows = Letters.ORDER.slice().sort().map(L => { const l = D.letters[L] || {};
+        return `<tr><td><b>${L}${L.toLowerCase()}</b></td><td>${bar(l.rec)}</td><td>${bar(l.sound)}</td><td>${bar(l.trace)}</td><td>${bar(l.lower)}</td><td>${bar(l.spell)}</td><td>${l.hints || 0}</td></tr>`; }).join('');
+      const hard = Object.entries(D.letters).filter(([, l]) => l.hints > 0).sort((a, b) => b[1].hints / (b[1].seen || 1) - a[1].hints / (a[1].seen || 1)).slice(0, 5).map(([L]) => L).join(', ') || '—';
+      const week = [...Array(7)].map((_, k) => { const t = new Date(); t.setDate(t.getDate() - 6 + k); const ms = D.days[Store.dayKey(t)] || 0;
+        return `<div class="day"><i style="height:${Math.min(100, ms / 600)}px"></i><small>${t.toLocaleDateString(undefined, { weekday: 'short' })}<br>${Math.round(ms / 60000)}m</small></div>`; }).join('');
+      const vs = Voice.voices(), cur = Voice.best();
+      $app.innerHTML = header(`<button class="btn small" id="home">🏠</button><b>Grown-ups: ${esc(NAME())}'s progress</b>`) +
+        `<main class="dash">
+        <section class="stats"><div><b>${D.log.length}</b><small>activities</small></div><div><b>${Store.streak()}</b><small>day streak</small></div>
+          <div><b>${Letters.pool().length}/26</b><small>letters unlocked</small></div><div><b>${Letters.ORDER.filter(L => Store.total(L) >= 3).length}</b><small>letters known</small></div>
+          <div><b>${Object.keys(D.words).length}</b><small>words spelled</small></div><div class="week">${week}</div></section>
+        <p>Needs practice: <b>${hard}</b>. Tip: click a letter on the home screen to practice just that one.</p>
+        <table><tr><th></th><th>Knows it</th><th>Starts-with</th><th>Trace big</th><th>Trace little</th><th>Spell</th><th>Hints</th></tr>${rows}</table>
+        <h3>Settings</h3>
+        <div class="grid">
+          <label>Name <input id="n" value="${esc(NAME())}" maxlength="12"></label>
+          <label>Pronounced <input id="s" value="${esc(SAY())}" maxlength="30"></label>
+          <label>Voice <select id="v"><option value="">Auto (best: ${esc(cur ? cur.name : 'none')})</option>${vs.map(v => `<option ${v.name === D.settings.voiceName ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+          <label>Speed <input id="r" type="range" min="0.6" max="1.1" step="0.05" value="${D.settings.rate}"></label>
+          <label>Daily time limit (min, 0 = none) <input id="lim" type="number" min="0" max="120" value="${D.settings.limitMin}"></label>
+          <label><input id="hv" type="checkbox" ${D.settings.hoverTrace ? 'checked' : ''}> Easy tracing (trackpad/mouse: no need to hold the button)</label>
+          <label><input id="m" type="checkbox" ${D.settings.muted ? 'checked' : ''}> Mute voice</label>
+          <label class="wide">Extra spelling words (comma separated) <input id="cw" value="${esc((D.customWords || []).join(', '))}" placeholder="MAX, NANA, PAW"></label>
+        </div>
+        <p><button class="btn" id="test">🔊 Test voice</button> <button class="btn go" id="save">Save</button></p>
+        <p><button class="btn small" id="exp">⬇ Backup progress</button> <label class="btn small">⬆ Restore backup<input id="imp" type="file" accept=".json" hidden></label>
+           <button class="btn small warn" id="reset">Reset all progress</button></p>
+        <p class="small">Voice: uses the browser's built-in voices. For the nicest free voice, open this in Microsoft Edge (Natural voices). Recorded/neural voice files are planned (see README).</p></main>`;
+      const $ = id => document.getElementById(id);
+      $('home').onclick = () => hub();
+      const apply = () => {
+        D.profile.name = $('n').value.trim() || D.profile.name; D.profile.say = $('s').value.trim() || D.profile.name;
+        Object.assign(D.settings, { voiceName: $('v').value, rate: +$('r').value, muted: $('m').checked, hoverTrace: $('hv').checked, limitMin: Math.max(0, +$('lim').value || 0) });
+        D.customWords = $('cw').value.toUpperCase().split(/[,\s]+/).map(w => w.replace(/[^A-Z]/g, '')).filter(w => w.length >= 2 && w.length <= 8);
+        Store.save();
+      };
+      $('test').onclick = () => { apply(); Voice.say(`Hi ${SAY()}! Ready to play with the pups?`); };
+      $('save').onclick = () => { apply(); hub(); };
+      $('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Store.exportJSON()], { type: 'application/json' }));
+        a.download = `pup-letters-${Store.dayKey()}.json`; a.click(); };
+      $('imp').onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { Store.importJSON(t); location.reload(); } catch (err) { alert('That file could not be read.'); } }); };
+      $('reset').onclick = () => { if (confirm('Erase all progress? This cannot be undone.')) { Store.reset(); location.reload(); } };
+    });
+  }
+
+  // Chrome loads voices asynchronously; touch the list early.
+  if (window.speechSynthesis) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }
   D.profile ? hub() : setup();
 })();

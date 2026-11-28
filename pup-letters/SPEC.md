@@ -1,9 +1,9 @@
 # Pup Letters: Letter & Spelling Game for a 4-Year-Old (Paw Patrol theme)
 
-Status: DRAFT v0.2, for review
+Status: v0.3. A playable build exists (see section 15 for what's built and the review findings)
 
 ## 1. Goal
-A fun, tablet-friendly game that helps a 4-year-old learn letter recognition, letter sounds, letter tracing, and simple spelling. It tracks progress, adapts to the child, and uses Paw Patrol characters as the guide and reward system.
+A fun, laptop-first game that helps a 4-year-old learn letter recognition, letter sounds, letter tracing, and simple spelling. It tracks progress, adapts to the child, and uses Paw Patrol characters as the guide and reward system.
 
 Success looks like: he asks to play it, finishes a 10-minute session happily, and a parent can see which letters he knows and which need work.
 
@@ -16,12 +16,15 @@ Success looks like: he asks to play it, finishes a 10-minute session happily, an
   3. **Instant feedback.** Every touch makes a sound or animation.
   4. **Big targets.** Buttons at least 96px; forgiving tracing tolerance.
   5. **Short loops.** Each activity is 1-2 minutes, then a reward.
-  6. **Safe.** No ads, no external links, no purchases, no data leaving the device. A parent gate (hold 3 seconds or a simple math question) protects settings.
+  6. **Safe.** No ads, no external links, no purchases, no data leaving the device. A parent gate (a simple math question) protects settings.
+  7. **Laptop-friendly for small hands.** Clicking and dragging on a trackpad is hard at 4, so tracing works by just moving the pointer ("easy tracing"). Moving targets pause on hover. The cursor is big and bright. There's a full-screen button.
+  8. **Never stuck.** If he does nothing for 15 seconds, the instruction is repeated (up to 3 times).
 
 ## 3. Platform and tech (proposed)
 - **Web app (PWA)** for a **laptop** (Chrome/Edge/Safari), works offline. Input: trackpad/mouse and keyboard, and touchscreen if the laptop has one. Tablet support is a later bonus.
 - Plain HTML/CSS/JS with Canvas for tracing. No framework is needed. Phaser is optional later.
 - Audio via Web Audio / HTMLAudio. **Voice: high-quality neural text-to-speech, not the browser's default robotic voice.** All prompts (letter names, sounds, words, praise, his name) are generated at build time with a neural TTS service (warm, friendly child-directed voice), saved as static audio files, and shipped with the app. This keeps the voice consistent and offline, with no API key needed at runtime. Browser Speech Synthesis is only a fallback for parent-added custom words.
+  - **Current (interim):** browser speech synthesis. The app picks the best installed voice automatically, preferring Edge "Natural" voices, then Chrome "Google US English", then macOS "Samantha". Open the app in **Microsoft Edge** for the nicest free voice today. The `Voice.files` hook in `js/voice.js` lets recorded files replace any line without code changes.
 - Progress stored in `localStorage` or IndexedDB, with multiple child profiles. Optional parent export (JSON).
 - Laptop-first layout (landscape, large UI, big cursor-friendly targets). Tracing works with trackpad, mouse, or touchscreen.
 
@@ -33,10 +36,10 @@ Success looks like: he asks to play it, finishes a 10-minute session happily, an
 | Chase | Guide and host, says the prompts | Hub, letter intro |
 | Marshall | Fire truck | Trace the letter (water hose "paints" the stroke) |
 | Skye | Helicopter | Letter pop (fly and tap the right letter balloons) |
-| Rubble | Digger | Letter dig (find the letter hidden in the dirt) |
-| Rocky | Recycling truck | Sort and match (uppercase to lowercase) |
+| Rubble | Digger | Starts with… (dig up the picture that starts with the letter) |
+| Rocky | Recycling truck | Memory match (letter to picture, then uppercase to lowercase) |
 | Zuma | Hovercraft | Spelling boat (drag letters to spell a word) |
-| Everest | Snow | Missing-letter puzzles (C_T) |
+| Everest | Snow | Find the key (keyboard explorer). Missing-letter puzzles come later. |
 
 **Rewards:** pup badges, a "Mission Complete" animation, a pup-treat counter, and a sticker book that fills over time. Unlockable pup costumes and vehicles come after milestones.
 
@@ -145,3 +148,45 @@ Accounts/cloud sync, online play, handwriting recognition by ML (v1 uses path-fo
 2. TTS provider for the pre-generated voice (ElevenLabs, Azure Neural, or Google Cloud), and who supplies the API key. One-time generation, low cost.
 3. Which of the new games/features in 11b do you want in v1 versus later?
 4. New repo name (suggest `pup-letters`). The `create_repository` tool is outside this session's allowed scope, so you'll need to create the empty repo and I'll attach it.
+
+## 15. Build status and review (v0.3)
+
+### Built
+| Area | Status |
+|---|---|
+| Setup with name and pronunciation ("Lavi" / "Lah-vee") | Done |
+| Hub: Play mission, 7 pup activities, A-Z star map, badge shelf, streak, treats, full screen | Done |
+| Meet the Letter (Chase) | Done |
+| Trace: all 26 uppercase **and lowercase** letters, guide lines, numbered start dots, a "Show me" fire-truck demo, easy tracing | Done |
+| "✏️ Lavi" name tracing: L, then little a, v, i | Done |
+| Letter Pop (Skye): slow balloons that pause on hover, glow hint after 2 misses | Done |
+| Starts with… (Rubble): 3 pictures, hover to hear each word | Done |
+| Memory Match (Rocky): letter↔picture, switching to big↔little once the letter is known | Done |
+| Spell It (Zuma): his name first, then CVC words and the parent's custom words. Faint "ghost" letters to copy for the first 2 tries of each word. Click or type. | Done |
+| Find the Key (Everest) | Done |
+| Adaptive picking and letter unlocks (his name's letters first) | Done |
+| Rewards: treats, a sticker reveal after each mission, a sticker book, 8 badges | Done |
+| Daily time limit with a "pups need a nap" screen and a 10-minute parent override | Done |
+| Grown-ups dashboard: per-letter skills, minutes per day for the last 7 days, practice suggestions, settings, backup and restore, reset | Done |
+| Recorded/neural voice files | **TODO** (reminder set) |
+| Original pup artwork (emoji placeholders now) | TODO |
+| Alphabet song, Rhyme Time, Syllable Clap, missing-letter puzzles, sight words, numbers, story mode | Later |
+| Offline install (PWA manifest + service worker) | Later. It already works offline when opened from disk. |
+
+### Review findings fixed in v0.3
+1. **Crash:** opening Grown-ups threw an error (a helper was used before it was defined).
+2. **Screen hijack:** leaving an activity during its celebration let a pending timer jump back into the game. Navigation now invalidates stale timers.
+3. **Voice overlap:** queued speech kept talking after leaving a screen. It can now be cancelled. Also fixed the Chrome issues of dropped utterances and missing end events.
+4. **Double logging:** spelling recorded each word twice and inflated activity counts.
+5. **Upgrade safety:** saved data from an older version is now merged with new defaults instead of producing errors (NaN).
+6. **Trackpad usability:** drag-to-trace was too hard for a 4-year-old, so "easy tracing" is now on by default. Balloons were too fast to click, so they're slower and pause on hover.
+7. **"X is for fox"** taught the wrong sound. It's now "X is for x-ray".
+8. **Learning gaps:** lowercase letters, beginning sounds and stroke-direction demos were in the spec but not built. All three are built now.
+9. **Spec items not built:** the time limit, streak, custom words and progress export are built now.
+
+### Next recommended steps (in order)
+1. Playtest with Lavi for 2-3 sessions. Note where he gets stuck, then tune difficulty (tracing tolerance, rounds per mission).
+2. Generate the voice files (≈300 short lines) with a neural TTS service and drop them into `audio/`.
+3. Replace the emoji with original pup art.
+4. Add the Alphabet Song Parade (needs a sung recording, not TTS) and Rhyme Time.
+5. Make it a PWA (installable app icon on the laptop) and move it to its own repo.
