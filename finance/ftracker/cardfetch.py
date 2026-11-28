@@ -263,10 +263,31 @@ def last_status() -> dict:
 
 def _save_status(lid: str, entry: dict) -> None:
     st = last_status()
-    st[lid] = entry
+    keep = {} if "paused" in entry else {k: v for k, v in (st.get(lid) or {}).items() if k in ("paused", "paused_reason")}
+    st[lid] = {**keep, **entry}                      # a fetch result keeps the pause state unless it sets it
     p = _status_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# ---- pausing -----------------------------------------------------------------------------------------------------
+# A login that fails is paused by itself, so "Fetch all cards" never keeps trying it: repeated wrong or blocked logins can
+# lock the login or get this computer blocked. Pressing "Fetch only this" always tries (and un-pauses on success).
+NO_PAUSE = {"SETUP", "VAULT"}          # problems on this computer, not with the card site
+
+
+def is_paused(lid: str) -> bool:
+    return bool((last_status().get(lid) or {}).get("paused"))
+
+
+def set_paused(lid: str, paused: bool, reason: str = "") -> None:
+    st = last_status().get(lid) or {}
+    st = {**st, "paused": paused}
+    if paused:
+        st["paused_reason"] = reason or "paused by you"
+    else:
+        st.pop("paused_reason", None)
+    _save_status(lid, st)
 
 
 def start_date_for(lid: str, today: date) -> date:
@@ -345,7 +366,9 @@ class Job:
     def start_fetch(self, home, connect, today: date, pin: str | None, only: list[str] | None = None, hooks=None,
                     show_browser: bool = False) -> bool:
         vault.check_pin(pin)                                # a wrong PIN is told at once, not after a minute
-        logins = [e for e in vault.list_logins() if not only or e["id"] in only]
+        everything = vault.list_logins()
+        logins = [e for e in everything if (e["id"] in only if only else not is_paused(e["id"]))]
+        skipped = [e for e in everything if not only and is_paused(e["id"])]
         if not logins or not self._begin("fetch"):
             return False
 
@@ -377,6 +400,11 @@ class Job:
                         row = {"id": e["id"], "name": name, "ok": False, "message": msg}
                     self.results.append(row)
                     _save_status(e["id"], {"at": now.isoformat(timespec="seconds"), "ok": row["ok"], "message": row["message"]})
+                    if row["ok"]:
+                        set_paused(e["id"], False)
+                    elif res.get("errorType") not in NO_PAUSE:
+                        set_paused(e["id"], True, "paused after a failed fetch, so it is not tried again by itself")
+                        row["message"] += " It is paused now: press Resume, or Fetch only this, when you want to try again."
                 imported = 0
                 if files:
                     self.step = "importing what was fetched"
@@ -409,6 +437,9 @@ class Job:
                         conn.commit()
                     finally:
                         conn.close()
+                for e in skipped:
+                    self.results.append({"id": e["id"], "ok": True, "name": f"{COMPANIES.get(e['company'], {}).get('name', e['company'])} ({e['person']})",
+                                         "message": "paused, so skipped"})
                 bad = sum(1 for r in self.results if not r["ok"])
                 self._end(f"{imported} new line(s) brought in" + (f", {pend} pending charge(s) shown but not counted yet" if pend else "") + (f"; {bad} card company(ies) did not work" if bad else "")
                           + (". New lines are waiting in Review." if imported else "."))
