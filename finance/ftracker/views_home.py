@@ -1,6 +1,7 @@
 """The pages you actually use: Home (this round's steps), Upload (with the checklist), Spending and Wealth."""
 import sqlite3
 from html import escape as esc
+from pathlib import Path
 
 from . import balances, charts, expected, goals, summary, watchfolder
 from .charts import money
@@ -125,12 +126,23 @@ def upload_page(conn: sqlite3.Connection, ctx: Ctx) -> str:
     watch = (f'<p class="muted">Also picking up statements from <code>{esc(folder)}</code>. ' + _form(ctx, "/watch/check", '<button class="quiet">Check it now</button>', "inline") + "</p>"
              if folder else '<p class="muted">Tip: statements saved to a Google Drive folder can be picked up automatically. '
              '<a href="/setup">Set it up in Settings</a>.</p>')
+    dl = watchfolder.downloads_folder()
+    downloads = ""
+    if dl and not ctx.readonly and not (folder and Path(folder).resolve() == dl.resolve()):
+        downloads = ('<section class="card" style="margin:12px 0"><h2>Skip the importing step</h2>'
+                     '<p class="muted">Download your Isracard, Amex or other statement from the card company\'s site as usual and the app imports it by itself. '
+                     'Only card and bank statements it can read are picked up; every other file in Downloads is left alone and never copied.</p>'
+                     + _form(ctx, "/watch/downloads", "<button>Use my Downloads folder</button>", "inline")
+                     + (f' <span class="muted">(This replaces <code>{esc(folder)}</code>.)</span>' if folder else "") + "</section>")
+    elif dl and folder and Path(folder).resolve() == dl.resolve():
+        watch = ('<p class="muted">✔ Watching your Downloads folder: a statement you download there is imported by itself. '
+                 + _form(ctx, "/watch/check", '<button class="quiet">Check it now</button>', "inline") + "</p>")
     shots = (f'<div class="banner"><b>{len(ctx.screens_waiting)} balance screenshot(s) to check.</b> '
              f'<a href="/screen/{esc(ctx.screens_waiting[0])}">Open the first one</a></div>' if ctx.screens_waiting else "")
     nxt = (f'<p><a href="/review"><button>Next: confirm {c["review"]} categories</button></a></p>' if c["review"] else
            '<p><a href="/"><button class="quiet">Back to this round</button></a></p>')
     from .views import sheet_body
-    body = (f'<h1>Upload</h1>{dropzone(ctx, compact=True)}{watch}{shots}<p class="cap"><a href="/files">See where every file went</a></p><section class="card">{head}{render_checklist(cl)}</section>{render_history(expected.history(conn, ctx.today))}'
+    body = (f'<h1>Upload</h1>{dropzone(ctx, compact=True)}{watch}{downloads}{shots}<p class="cap"><a href="/files">See where every file went</a></p><section class="card">{head}{render_checklist(cl)}</section>{render_history(expected.history(conn, ctx.today))}'
             f'<div style="margin-top:12px">{nxt}</div>'
             f'<section style="margin-top:24px"><h2>Google Sheet (optional)</h2>{sheet_body(conn, ctx, "/upload")}</section>')
     return layout(conn, ctx, "/upload", "Upload", body)

@@ -208,6 +208,7 @@ def overview_page(conn: sqlite3.Connection, ctx: Ctx, q: dict, base: str = "/") 
     notice = ('<div class="banner good"><details><summary>Your starting data is loaded</summary><ul>'
               + "".join(f"<li>{esc(x)}</li>" for x in loaded) + "</ul></details>"
               + _form(ctx, "/seed/dismiss", "<button class=quiet>Got it</button>", "inline") + "</div>") if loaded else ""
+    notice += _cleanup_banner(ctx)
     from . import sheetsync
     st = sheetsync.status(conn)
     if st["linked"] and st["last_result"] and st["last_result"].startswith("failed"):
@@ -249,33 +250,14 @@ def overview_page(conn: sqlite3.Connection, ctx: Ctx, q: dict, base: str = "/") 
         win = months_between(frm, to) if mode == "custom" else [x for x in months if x <= end][-int(mode):]
         body = _period_view(conn, ctx, d, win, owner, base, mode, q)
     importer_ui = "" if ctx.readonly else _import_box(ctx)
-    head = f'<div class="pagehead"><h1>Overview</h1><span class="row">{_fetch_button(ctx)}{"" if ctx.readonly else IMPORT_BUTTON}</span></div>{notice}{controls}{importer_ui}'
+    head = f'<div class="pagehead"><h1>Overview</h1>{"" if ctx.readonly else IMPORT_BUTTON}</div>{notice}{controls}{importer_ui}'
     if mode != "month":
         return layout(conn, ctx, "/", "Overview", f"{head}{_dataline(conn, ctx.today)}{body}{alerts_card(conn, ctx)}{vit}{_tasks(conn, ctx)}")
-    side = (_tasks(conn, ctx) + alerts_card(conn, ctx) + _pending_card(conn, ctx) + _expected_card(conn, ctx) + _statements_card(conn, ctx, m) + _networth_card(conn, ctx) + vit)
+    side = (_tasks(conn, ctx) + alerts_card(conn, ctx) + _expected_card(conn, ctx) + _statements_card(conn, ctx, m) + _networth_card(conn, ctx) + vit)
     return layout(conn, ctx, "/", "Overview", f'{head}{_dataline(conn, ctx.today)}<div class="ov"><div class="ovmain">{body}</div><aside class="ovside">{side}</aside></div>')
 
 
 IMPORT_BUTTON = '<a class="btnlink strong" href="/upload">Import statements</a>'
-
-
-def _fetch_button(ctx) -> str:
-    """Fetch cards, once a card login is saved. Only on this computer, never on a phone."""
-    if ctx.readonly or not ctx.local:
-        return ""
-    from . import cardfetch, vault
-    from .views import _form
-    try:
-        if not vault.list_logins():
-            return ""
-        pin = vault.has_pin()
-    except vault.VaultError:
-        return ""
-    if cardfetch.JOB.snapshot()["running"]:
-        return '<a class="btnlink" href="/cards#job">Fetching cards…</a> '
-    if pin:
-        return '<a class="btnlink" href="/cards#fetch">Fetch cards</a> '
-    return _form(ctx, "/cards/fetch", '<button class="quiet">Fetch cards</button>', "inline") + " "
 
 
 def _import_box(ctx) -> str:
@@ -284,22 +266,18 @@ def _import_box(ctx) -> str:
     return dropzone(ctx, compact=True)
 
 
-def _pending_card(conn, ctx) -> str:
-    """Card charges not final yet, from the last fetch. Shown early, never counted."""
-    from . import pending
+def _cleanup_banner(ctx) -> str:
+    """Shown only while saved card logins or the scraper from the removed Fetch cards feature are still on this computer."""
+    if ctx.readonly:
+        return ""
+    from . import leftovers
     try:
-        rows = pending.current(conn, ctx.today)
-    except sqlite3.Error:
+        if not leftovers.found():
+            return ""
+    except OSError:
         return ""
-    if not rows:
-        return ""
-    def amt(r):
-        return money(-r["amount"]) if r["currency"] == "ILS" else esc(f'{-r["amount"]:,.2f} {r["currency"]}')
-    lines = "".join(f'<div class="strow"><span dir="auto">{esc(r["description"])}</span><span class="mono">{amt(r)}</span></div>' for r in rows[:5])
-    more = f'<p class="cap" style="margin:6px 0 0">and {len(rows) - 5} more</p>' if len(rows) > 5 else ""
-    return (f'<a class="card sidecard" href="/transactions#pending" style="display:block;color:inherit;text-decoration:none">'
-            f'<h4>Pending on cards · {money(pending.total(rows))}</h4>{lines}{more}'
-            '<p class="cap" style="margin:8px 0 0">Not final yet, so not counted. They come in as normal lines once final.</p></a>')
+    return ('<div class="banner"><b>Card fetching was removed from the app.</b> Your saved card logins and the card scraper are still on this '
+            'computer. ' + _form(ctx, "/cleanup/scraper", '<button>Remove them now</button>', "inline") + '</div>')
 
 
 def _expected_card(conn, ctx) -> str:
