@@ -1,6 +1,6 @@
 # Pup Letters: Letter & Spelling Game for a 4-Year-Old (Paw Patrol theme)
 
-Status: DRAFT v0.1, for review
+Status: DRAFT v0.2, for review
 
 ## 1. Goal
 A fun, tablet-friendly game that helps a 4-year-old learn letter recognition, letter sounds, letter tracing, and simple spelling. It tracks progress, adapts to the child, and uses Paw Patrol characters as the guide and reward system.
@@ -19,11 +19,11 @@ Success looks like: he asks to play it, finishes a 10-minute session happily, an
   6. **Safe.** No ads, no external links, no purchases, no data leaving the device. A parent gate (hold 3 seconds or a simple math question) protects settings.
 
 ## 3. Platform and tech (proposed)
-- **Web app (PWA)**, installable on an iPad or Android tablet, works offline.
+- **Web app (PWA)** for a **laptop** (Chrome/Edge/Safari), works offline. Input: trackpad/mouse and keyboard, and touchscreen if the laptop has one. Tablet support is a later bonus.
 - Plain HTML/CSS/JS with Canvas for tracing. No framework is needed. Phaser is optional later.
-- Audio via Web Audio / HTMLAudio. Voice prompts are pre-recorded files (a parent's voice is a nice option) or the browser's Speech Synthesis as a fallback.
+- Audio via Web Audio / HTMLAudio. **Voice: high-quality neural text-to-speech, not the browser's default robotic voice.** All prompts (letter names, sounds, words, praise, his name) are generated at build time with a neural TTS service (warm, friendly child-directed voice), saved as static audio files, and shipped with the app. This keeps the voice consistent and offline, with no API key needed at runtime. Browser Speech Synthesis is only a fallback for parent-added custom words.
 - Progress stored in `localStorage` or IndexedDB, with multiple child profiles. Optional parent export (JSON).
-- Landscape orientation, touch-first (mouse also works for desktop testing).
+- Laptop-first layout (landscape, large UI, big cursor-friendly targets). Tracing works with trackpad, mouse, or touchscreen.
 
 ## 4. Paw Patrol integration
 **Structure:** a "Lookout Tower" home screen. Each pup runs a mission area (activity type). Finishing activities earns badges and unlocks pups and vehicles.
@@ -99,18 +99,49 @@ Splash, then profile pick (child avatar), then Lookout Tower hub. From the hub, 
 - 100+ word pictures and audio, letter name/sound audio
 - Music loop, sound effects (sparkle, pop, splash, bark-cheer)
 
+## 11b. More in the app (v0.2 additions)
+**Personalization**
+- **My Name Mission:** first-run setup asks for his name. His name is spoken by the TTS voice and becomes a spelling and tracing activity from day one. He already knows these letters, so they unlock first and give early wins.
+- Pick a favorite pup as his buddy (shown on every screen), plus a simple avatar.
+- Daily Mission: 3 short tasks per day ("Chase needs you!") with a bonus badge for completing them, plus a streak.
+
+**Laptop-specific**
+- **Keyboard Explorer:** he presses a key and the letter appears big, with name and sound. Then "Find the W key!" with the on-screen keyboard highlighting. Teaches the keyboard and letters at once.
+- **Type Your Name:** type his name with a highlighted-key hint.
+
+**More games**
+- **Alphabet Song Parade:** karaoke-style song, the pups parade with each letter lighting up.
+- **Sound Safari / Rescue Mission:** a pup says a sound ("buh"), he rescues the picture that starts with it.
+- **Rhyme Time:** pick the picture that rhymes (cat / hat).
+- **Syllable Clap:** clap along (spacebar or click) to the beats in a word.
+- **Memory Match:** flip pup cards to match uppercase/lowercase or letter/picture.
+- **Letter Painting:** trace the letter with paint, then free-draw with stickers and pup stamps. Save to a gallery.
+- **Sticker Book & Pup Pad:** collect pups and vehicles, dress them in costumes.
+- **First Sight Words:** a small set (I, a, the, my, and, can) via spotting and spelling.
+- **Numbers 1-10 (bonus pack):** trace and count objects, same engine as letters.
+- **Bedtime Story Mode (calm):** short read-aloud pup story, tapping highlighted letters or words.
+
+**Parent extras**
+- Record your own voice for custom words (optional, overrides TTS).
+- Weekly progress summary (printable) and a "practice this letter next" suggestion.
+- Offline backup/export of progress.
+
 ## 12. Milestones
-1. **M1 (core loop):** hub, Meet the Letter, Trace (uppercase), local progress, rewards
+1. **M1 (core loop):** name setup, hub, Meet the Letter, Trace (uppercase), neural-TTS audio pipeline, local progress, rewards
 2. **M2:** Letter Pop, Dig, Match, lowercase, mastery engine
-3. **M3:** Spelling (Zuma, Everest), word lists, custom words
+3. **M3:** Spelling (Zuma, Everest), Keyboard Explorer, Type Your Name, word lists, custom words
+3b. **M3b:** Song Parade, Sound Safari, Rhyme, Syllable Clap, Memory Match, Letter Painting, Daily Mission
 4. **M4:** Parent dashboard, multi-profile, PWA offline, polish and playtest with him
 
 ## 13. Out of scope for v1
 Accounts/cloud sync, online play, handwriting recognition by ML (v1 uses path-following), cursive, and languages other than English.
 
-## 14. Open questions
-1. Which device does he use (iPad, Android tablet, Fire tablet, or laptop)?
-2. Does he already know any letters (his name's letters)? That sets the starting point.
-3. Voice: your recorded voice, or the text-to-speech voice for prompts?
-4. Art: placeholder pups now, or will you supply images?
-5. Should the build live in this repo (`pup-letters/`) or its own new repo? This repo currently holds an unrelated API.
+## 14. Decisions and open questions
+**Decided**
+- Device: laptop. Name letters are known, so start there. Voice: nice neural TTS. Art: placeholder original pups for now. Build in a new repo.
+
+**Open**
+1. His name (to build the first lessons and generate the audio).
+2. TTS provider for the pre-generated voice (ElevenLabs, Azure Neural, or Google Cloud), and who supplies the API key. One-time generation, low cost.
+3. Which of the new games/features in 11b do you want in v1 versus later?
+4. New repo name (suggest `pup-letters`). The `create_repository` tool is outside this session's allowed scope, so you'll need to create the empty repo and I'll attach it.
