@@ -105,7 +105,25 @@ const Pups = (() => {
           const x = i % S, y = (i / S) | 0;
           if ((x > 0 && !p[(i - 1) * 4 + 3]) || (x < S - 1 && !p[(i + 1) * 4 + 3]) || (y > 0 && !p[(i - S) * 4 + 3]) || (y < S - 1 && !p[(i + S) * 4 + 3])) p[i * 4 + 3] = 160;
         }
+        keepLargest(p);
         g.putImageData(d, 0, 0);
+      }
+      // Keep only the biggest connected shape (the pup); drop leftover lines and specks.
+      function keepLargest(p) {
+        const lab = new Int32Array(S * S); let best = 0, bestSize = 0, id = 0;
+        for (let s0 = 0; s0 < S * S; s0++) {
+          if (lab[s0] || p[s0 * 4 + 3] < 20) continue;
+          id++; let size = 0; const st = [s0]; lab[s0] = id;
+          while (st.length) {
+            const i = st.pop(), x = i % S; size++;
+            for (const j of [x > 0 ? i - 1 : -1, x < S - 1 ? i + 1 : -1, i - S, i + S]) {
+              if (j < 0 || j >= S * S || lab[j] || p[j * 4 + 3] < 20) continue;
+              lab[j] = id; st.push(j);
+            }
+          }
+          if (size > bestSize) { bestSize = size; best = id; }
+        }
+        for (let i = 0; i < S * S; i++) if (lab[i] && lab[i] !== best) p[i * 4 + 3] = 0;
       }
       function auto() {
         const p = g.getImageData(0, 0, S, S).data, seeds = [], sum = [0, 0, 0];
