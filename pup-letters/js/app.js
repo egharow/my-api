@@ -81,7 +81,8 @@
       $('book').onclick = stickerBook;
       $app.querySelectorAll('.pupcard').forEach(c => {
         const p = P[c.dataset.k];
-        c.onclick = () => session(Array(p.act === 'spell' || p.act === 'memory' ? 2 : 3).fill(p.act));
+        c.onclick = () => { if (c.classList.contains('go')) return; c.classList.add('go'); Sfx.woof(); Voice.say(`${p.name}, let's go!`);
+          const my = token; setTimeout(() => { if (my === token) session(Array(p.act === 'spell' || p.act === 'memory' ? 2 : 3).fill(p.act)); }, 1100); };
         c.onmouseenter = () => Voice.say(`${p.name}. ${p.job.replace('…', '')}`);
       });
       $app.querySelectorAll('.mapl').forEach(b => b.onclick = () => session([{ act: 'meet', L: b.dataset.l }, { act: 'trace', L: b.dataset.l }, { act: 'sound', L: b.dataset.l }]));
@@ -149,7 +150,7 @@
       $app.innerHTML = header(`<button class="btn small" id="home">🏠</button><b class="logo">📒 ${esc(NAME())}'s Sticker Book</b>`) +
         `<main class="book">${STICKERS().map(s => `<span class="stk ${owned.has(s) ? 'on' : ''}">${owned.has(s) ? Pups.stickerHTML(s) : '❔'}</span>`).join('')}</main>`;
       document.getElementById('home').onclick = () => hub();
-      $app.querySelectorAll('.stk.on').forEach(s => s.onclick = () => { Sfx.pop(); s.classList.add('wiggle'); setTimeout(() => s.classList.remove('wiggle'), 600); });
+      $app.querySelectorAll('.stk.on').forEach(s => s.onclick = () => { Sfx.pop(); s.classList.add('spin3d'); setTimeout(() => s.classList.remove('spin3d'), 900); });
       Voice.say(`You have ${owned.size} stickers!`);
     });
   }
@@ -254,6 +255,22 @@
       $('reset').onclick = () => { if (confirm('Erase all progress? This cannot be undone.')) { Store.reset(); location.reload(); } };
     });
   }
+
+  // ---------- 3D interaction layer (works on drawings and on parent-loaded pictures) ----------
+  // Cards tilt toward the pointer and the pup pops out of the card.
+  document.addEventListener('pointermove', e => {
+    const c = e.target.closest && e.target.closest('.pupcard, .stk.on, .piccard, .mcard.up');
+    document.querySelectorAll('.tilted').forEach(t => { if (t !== c) { t.classList.remove('tilted'); t.style.removeProperty('--rx'); t.style.removeProperty('--ry'); } });
+    if (!c) return;
+    const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+    c.classList.add('tilted'); c.style.setProperty('--rx', (-y * 22).toFixed(1) + 'deg'); c.style.setProperty('--ry', (x * 26).toFixed(1) + 'deg');
+  });
+  // The pup next to the instructions reacts: jump + spin when right, head tilt when wrong; clicking it makes it bark.
+  const buddy = () => document.querySelector('#act .pupface');
+  const react = cls => { const b = buddy(); if (!b) return; b.classList.remove('happy', 'oops'); void b.offsetWidth; b.classList.add(cls); setTimeout(() => b.classList.remove(cls), 1000); };
+  document.addEventListener('pup-happy', () => react('happy'));
+  document.addEventListener('pup-oops', () => react('oops'));
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#act .pupface'); if (b) { Sfx.woof(); react('happy'); } });
 
   // Chrome loads voices asynchronously; touch the list early.
   if (window.speechSynthesis) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }

@@ -108,3 +108,31 @@ html{background:linear-gradient(#bfe6ff,#e9f7ff 60%,#c8f0c0) fixed}body{backgrou
 .sheetact{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .stk img,.stickerreveal img{width:96px;height:96px;border-radius:18px;object-fit:cover}
 .stickerreveal img{width:160px;height:160px}
+/* v0.5: 3D-style pups */
+.pups{perspective:900px}
+.pupcard{transform-style:preserve-3d;transition:transform .15s ease-out;transform:rotateX(var(--rx,0)) rotateY(var(--ry,0))}
+.pupcard .pupimg{transform:translateZ(36px);transition:transform .15s;filter:drop-shadow(0 10px 6px rgba(0,0,0,.35))}
+.pupcard.tilted .pupimg{transform:translateZ(60px) scale(1.12)}
+.pupcard .pupimg svg,.pupcard .pupimg img{animation:breathe 2.6s ease-in-out infinite}
+.pupcard:nth-child(2n) .pupimg svg,.pupcard:nth-child(2n) .pupimg img{animation-delay:-1.3s}
+.pupcard.go .pupimg{animation:jumpspin 1s ease-out}
+@keyframes breathe{0%,100%{transform:scale(1) translateY(0)}50%{transform:scale(1.04) translateY(-3px)}}
+@keyframes jumpspin{0%{transform:translateZ(36px)}30%{transform:translateZ(80px) translateY(-40px) rotateY(180deg)}60%{transform:translateZ(80px) translateY(-30px) rotateY(360deg)}100%{transform:translateZ(36px) rotateY(360deg)}}
+.stk,.piccard,.mcard{transition:transform .15s ease-out;transform:perspective(600px) rotateX(var(--rx,0)) rotateY(var(--ry,0))}
+.stk.tilted,.piccard.tilted{box-shadow:0 18px 22px rgba(0,0,0,.25)}
+.stk.spin3d{animation:spin3d .9s ease-in-out}
+@keyframes spin3d{0%{transform:perspective(600px) rotateY(0) scale(1)}50%{transform:perspective(600px) rotateY(180deg) scale(1.35) translateY(-20px)}100%{transform:perspective(600px) rotateY(360deg) scale(1)}}
+/* Buddy pup next to the instructions */
+.who{perspective:500px}
+.pupface{width:110px!important;height:110px!important;cursor:pointer;filter:drop-shadow(0 8px 6px rgba(0,0,0,.3));animation:breathe 2.4s ease-in-out infinite}
+.pupface svg,.pupface img{width:104px;height:104px}
+.talking .pupface{animation:talk .32s ease-in-out infinite}
+.pupface.happy{animation:jumpbuddy 1s ease-out}
+.pupface.oops{animation:headtilt 1s ease-in-out}
+@keyframes talk{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-5px) scale(1.05,0.97)}}
+@keyframes jumpbuddy{0%{transform:none}35%{transform:translateY(-50px) rotateY(180deg) scale(1.15)}70%{transform:translateY(-20px) rotateY(360deg)}85%{transform:translateY(0) scale(1.1,.9)}100%{transform:none}}
+@keyframes headtilt{0%,100%{transform:rotate(0)}30%{transform:rotate(-16deg)}60%{transform:rotate(12deg)}}
+.pupparade span{display:inline-block;animation:flip3d 1.6s ease-in-out infinite}
+.pupparade{perspective:800px}
+@keyframes flip3d{0%,100%{transform:translateY(0) rotateY(0)}30%{transform:translateY(-30px) rotateY(180deg)}60%{transform:translateY(0) rotateY(360deg)}}
+@media (prefers-reduced-motion:reduce){.pupcard .pupimg svg,.pupcard .pupimg img,.pupface,.pupparade span{animation:none!important}}

@@ -116,6 +116,34 @@ html{background:linear-gradient(#bfe6ff,#e9f7ff 60%,#c8f0c0) fixed}body{backgrou
 .sheetact{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .stk img,.stickerreveal img{width:96px;height:96px;border-radius:18px;object-fit:cover}
 .stickerreveal img{width:160px;height:160px}
+/* v0.5: 3D-style pups */
+.pups{perspective:900px}
+.pupcard{transform-style:preserve-3d;transition:transform .15s ease-out;transform:rotateX(var(--rx,0)) rotateY(var(--ry,0))}
+.pupcard .pupimg{transform:translateZ(36px);transition:transform .15s;filter:drop-shadow(0 10px 6px rgba(0,0,0,.35))}
+.pupcard.tilted .pupimg{transform:translateZ(60px) scale(1.12)}
+.pupcard .pupimg svg,.pupcard .pupimg img{animation:breathe 2.6s ease-in-out infinite}
+.pupcard:nth-child(2n) .pupimg svg,.pupcard:nth-child(2n) .pupimg img{animation-delay:-1.3s}
+.pupcard.go .pupimg{animation:jumpspin 1s ease-out}
+@keyframes breathe{0%,100%{transform:scale(1) translateY(0)}50%{transform:scale(1.04) translateY(-3px)}}
+@keyframes jumpspin{0%{transform:translateZ(36px)}30%{transform:translateZ(80px) translateY(-40px) rotateY(180deg)}60%{transform:translateZ(80px) translateY(-30px) rotateY(360deg)}100%{transform:translateZ(36px) rotateY(360deg)}}
+.stk,.piccard,.mcard{transition:transform .15s ease-out;transform:perspective(600px) rotateX(var(--rx,0)) rotateY(var(--ry,0))}
+.stk.tilted,.piccard.tilted{box-shadow:0 18px 22px rgba(0,0,0,.25)}
+.stk.spin3d{animation:spin3d .9s ease-in-out}
+@keyframes spin3d{0%{transform:perspective(600px) rotateY(0) scale(1)}50%{transform:perspective(600px) rotateY(180deg) scale(1.35) translateY(-20px)}100%{transform:perspective(600px) rotateY(360deg) scale(1)}}
+/* Buddy pup next to the instructions */
+.who{perspective:500px}
+.pupface{width:110px!important;height:110px!important;cursor:pointer;filter:drop-shadow(0 8px 6px rgba(0,0,0,.3));animation:breathe 2.4s ease-in-out infinite}
+.pupface svg,.pupface img{width:104px;height:104px}
+.talking .pupface{animation:talk .32s ease-in-out infinite}
+.pupface.happy{animation:jumpbuddy 1s ease-out}
+.pupface.oops{animation:headtilt 1s ease-in-out}
+@keyframes talk{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-5px) scale(1.05,0.97)}}
+@keyframes jumpbuddy{0%{transform:none}35%{transform:translateY(-50px) rotateY(180deg) scale(1.15)}70%{transform:translateY(-20px) rotateY(360deg)}85%{transform:translateY(0) scale(1.1,.9)}100%{transform:none}}
+@keyframes headtilt{0%,100%{transform:rotate(0)}30%{transform:rotate(-16deg)}60%{transform:rotate(12deg)}}
+.pupparade span{display:inline-block;animation:flip3d 1.6s ease-in-out infinite}
+.pupparade{perspective:800px}
+@keyframes flip3d{0%,100%{transform:translateY(0) rotateY(0)}30%{transform:translateY(-30px) rotateY(180deg)}60%{transform:translateY(0) rotateY(360deg)}}
+@media (prefers-reduced-motion:reduce){.pupcard .pupimg svg,.pupcard .pupimg img,.pupface,.pupparade span{animation:none!important}}
 
 </style>
 </head>
@@ -201,7 +229,8 @@ const Voice = (() => {
     const s = Store.data().settings;
     return new Promise(resolve => {
       if (s.muted || g !== gen) return resolve();
-      const done = () => resolve();
+      document.body.classList.add('talking');
+      const done = () => { if (g === gen) document.body.classList.remove('talking'); resolve(); };
       setTimeout(done, 1500 + text.length * 120); // never hang
       if (files[text]) { audio = new Audio(files[text]); audio.onended = audio.onerror = done; audio.play().catch(done); return; }
       if (!synth) return done();
@@ -215,7 +244,7 @@ const Voice = (() => {
       }, 60);
     });
   }
-  function stop() { gen++; if (synth) synth.cancel(); if (audio) { audio.pause(); audio = null; } }
+  function stop() { gen++; document.body.classList.remove('talking'); if (synth) synth.cancel(); if (audio) { audio.pause(); audio = null; } }
   function say(text) { stop(); return speak(text, gen); }
   async function seq(...texts) { stop(); const g = gen; for (const t of texts) { if (g !== gen) return; await speak(t, g); } }
   return { say, seq, stop, voices, best, files };
@@ -236,10 +265,23 @@ const Sfx = (() => {
       o.start(ctx.currentTime + t0); o.stop(ctx.currentTime + t0 + dur);
     } catch (e) {}
   }
+  function sweep(f0, f1, t0, dur) {
+    if (Store.data().settings.muted) return;
+    try {
+      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+      o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 900;
+      o.frequency.setValueAtTime(f0, ctx.currentTime + t0); o.frequency.exponentialRampToValueAtTime(f1, ctx.currentTime + t0 + dur);
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + t0); g.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t0 + dur);
+      o.connect(f); f.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + t0); o.stop(ctx.currentTime + t0 + dur);
+    } catch (e) {}
+  }
   return {
     pop() { tone(660, 0, 0.1, 'triangle'); tone(990, 0.05, 0.12, 'triangle'); },
-    win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.11, 0.25, 'triangle')); },
-    oops() { tone(300, 0, 0.15, 'sine', 0.1); tone(250, 0.12, 0.18, 'sine', 0.1); },
+    woof() { sweep(380, 170, 0, 0.13); sweep(420, 190, 0.17, 0.15); },
+    win() { document.dispatchEvent(new Event('pup-happy')); [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.11, 0.25, 'triangle')); },
+    oops() { document.dispatchEvent(new Event('pup-oops')); tone(300, 0, 0.15, 'sine', 0.1); tone(250, 0.12, 0.18, 'sine', 0.1); },
     tap() { tone(520, 0, 0.06, 'square', 0.04); },
     flip() { tone(440, 0, 0.08, 'triangle', 0.08); },
   };
@@ -811,7 +853,8 @@ const Games = (() => {
       $('book').onclick = stickerBook;
       $app.querySelectorAll('.pupcard').forEach(c => {
         const p = P[c.dataset.k];
-        c.onclick = () => session(Array(p.act === 'spell' || p.act === 'memory' ? 2 : 3).fill(p.act));
+        c.onclick = () => { if (c.classList.contains('go')) return; c.classList.add('go'); Sfx.woof(); Voice.say(`${p.name}, let's go!`);
+          const my = token; setTimeout(() => { if (my === token) session(Array(p.act === 'spell' || p.act === 'memory' ? 2 : 3).fill(p.act)); }, 1100); };
         c.onmouseenter = () => Voice.say(`${p.name}. ${p.job.replace('…', '')}`);
       });
       $app.querySelectorAll('.mapl').forEach(b => b.onclick = () => session([{ act: 'meet', L: b.dataset.l }, { act: 'trace', L: b.dataset.l }, { act: 'sound', L: b.dataset.l }]));
@@ -879,7 +922,7 @@ const Games = (() => {
       $app.innerHTML = header(`<button class="btn small" id="home">🏠</button><b class="logo">📒 ${esc(NAME())}'s Sticker Book</b>`) +
         `<main class="book">${STICKERS().map(s => `<span class="stk ${owned.has(s) ? 'on' : ''}">${owned.has(s) ? Pups.stickerHTML(s) : '❔'}</span>`).join('')}</main>`;
       document.getElementById('home').onclick = () => hub();
-      $app.querySelectorAll('.stk.on').forEach(s => s.onclick = () => { Sfx.pop(); s.classList.add('wiggle'); setTimeout(() => s.classList.remove('wiggle'), 600); });
+      $app.querySelectorAll('.stk.on').forEach(s => s.onclick = () => { Sfx.pop(); s.classList.add('spin3d'); setTimeout(() => s.classList.remove('spin3d'), 900); });
       Voice.say(`You have ${owned.size} stickers!`);
     });
   }
@@ -984,6 +1027,22 @@ const Games = (() => {
       $('reset').onclick = () => { if (confirm('Erase all progress? This cannot be undone.')) { Store.reset(); location.reload(); } };
     });
   }
+
+  // ---------- 3D interaction layer (works on drawings and on parent-loaded pictures) ----------
+  // Cards tilt toward the pointer and the pup pops out of the card.
+  document.addEventListener('pointermove', e => {
+    const c = e.target.closest && e.target.closest('.pupcard, .stk.on, .piccard, .mcard.up');
+    document.querySelectorAll('.tilted').forEach(t => { if (t !== c) { t.classList.remove('tilted'); t.style.removeProperty('--rx'); t.style.removeProperty('--ry'); } });
+    if (!c) return;
+    const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+    c.classList.add('tilted'); c.style.setProperty('--rx', (-y * 22).toFixed(1) + 'deg'); c.style.setProperty('--ry', (x * 26).toFixed(1) + 'deg');
+  });
+  // The pup next to the instructions reacts: jump + spin when right, head tilt when wrong; clicking it makes it bark.
+  const buddy = () => document.querySelector('#act .pupface');
+  const react = cls => { const b = buddy(); if (!b) return; b.classList.remove('happy', 'oops'); void b.offsetWidth; b.classList.add(cls); setTimeout(() => b.classList.remove(cls), 1000); };
+  document.addEventListener('pup-happy', () => react('happy'));
+  document.addEventListener('pup-oops', () => react('oops'));
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#act .pupface'); if (b) { Sfx.woof(); react('happy'); } });
 
   // Chrome loads voices asynchronously; touch the list early.
   if (window.speechSynthesis) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }
