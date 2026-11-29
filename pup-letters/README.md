@@ -3,6 +3,8 @@
 A letter, tracing and spelling game for a 4-year-old, with a Paw Patrol theme (emoji placeholder art). The full design and build status are in `SPEC.md`.
 
 ## Run
+- **Easiest:** open **`PupLetters.html`** in Microsoft Edge. It's one self-contained file, so it works even straight from the ZIP. Copy it to the Desktop for a one-click start.
+- After changing the code, rebuild it with `python3 tools/build_single.py`.
 - Double-click `index.html` to open it in **Microsoft Edge** (best free voice) or Chrome.
 - Or, from this folder: `python3 -m http.server 8000`, then open http://localhost:8000.
 - Press ⛶ for full screen. Progress is saved in this browser on this laptop. Use Grown-ups → Backup to save a copy.
