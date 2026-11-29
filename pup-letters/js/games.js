@@ -12,11 +12,12 @@ const Games = (() => {
     zuma:     { name: 'Zuma',     emoji: '🚤',   color: '#fb8c00', job: 'Spell it',      act: 'spell' },
     everest:  { name: 'Everest',  emoji: '❄️',   color: '#26a69a', job: 'Find the key',  act: 'keyboard' },
   };
+  Object.keys(PUPS).forEach(k => PUPS[k].key = k);
   const PRAISE = ['Great job', 'Awesome', 'Super', 'Way to go', 'Pawsome', 'You did it'];
   const praise = () => `${PRAISE[Math.floor(Math.random() * PRAISE.length)]}, ${kid()}!`;
 
   function stage(el, pup, inner) {
-    el.innerHTML = `<div class="stage"><div class="who"><span class="pupface" style="background:${pup.color}">${pup.emoji}</span><div class="cap"></div></div>${inner}</div>`;
+    el.innerHTML = `<div class="stage"><div class="who"><span class="pupface" style="background:${pup.color}">${Pups.img(pup.key)}<em>${pup.emoji}</em></span><div class="cap"></div></div>${inner}</div>`;
   }
   // Show a caption and speak; remember it so the app can repeat it when idle.
   function ask(el, caption, speech) {

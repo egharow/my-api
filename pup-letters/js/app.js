@@ -62,14 +62,14 @@
   function hub(greet) {
     go(() => {
       const P = Games.PUPS, pool = Letters.pool(), streak = Store.streak();
-      $app.innerHTML = header(`<b class="logo">🐾 Pup Letters</b><span class="hi">Hi ${esc(NAME())}!</span>
+      $app.innerHTML = header(`<b class="logo"><span class="shield">${Pups.shield}</span>Pup Letters</b><span class="hi">Hi ${esc(NAME())}!</span>
           ${streak ? `<span class="pill" title="Days in a row">🔥 ${streak}</span>` : ''}<span class="pill">🦴 ${D.treats}</span>
           <button class="btn small" id="fs" title="Full screen">⛶</button><button class="btn small" id="parent">👪 Grown-ups</button>`) +
         `<main class="hub">
           <div class="toprow"><button class="btn go play" id="play">▶ Play!</button>
             <button class="btn big namebtn" id="name">✏️ ${esc(NAME())}</button>
             <button class="btn big" id="book">📒 ${D.stickers.length}</button></div>
-          <div class="pups">${Object.keys(P).map(k => `<button class="pupcard" data-k="${k}" style="--c:${P[k].color}"><span>${P[k].emoji}</span><b>${P[k].name}</b><small>${P[k].job}</small></button>`).join('')}</div>
+          <div class="pups">${Object.keys(P).map(k => `<button class="pupcard" data-k="${k}" style="--c:${P[k].color}"><span class="pupimg">${Pups.img(k)}<em>${P[k].emoji}</em></span><b>${P[k].name}</b><small>${P[k].job}</small></button>`).join('')}</div>
           <div class="map">${Letters.ORDER.slice().sort().map(L => `<button class="mapl ${pool.includes(L) ? '' : 'locked'}" data-l="${L}">${L}<i>${'★'.repeat(stars(L))}${'☆'.repeat(3 - stars(L))}</i></button>`).join('')}</div>
           <div class="shelf">${BADGES.map(b => `<span class="badge ${D.badges.includes(b.id) ? 'on' : ''}">${b.icon}<small>${b.label}</small></span>`).join('')}</div></main>`;
       const $ = id => document.getElementById(id);
@@ -129,11 +129,11 @@
       D.stickers.push(sticker); Store.save();
       const got = newBadges();
       $app.innerHTML = `<main class="reward"><div class="confetti">${[...'🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈'].filter(c => c.trim()).map((c, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * 0.4}s">${c}</i>`).join('')}</div>
-        <h1>Mission complete!</h1><p class="bigp">Great job, ${esc(NAME())}! 🦴 +${earned}</p>
+        <div class="pupparade">${Pups.keys.map((k, i) => `<span style="animation-delay:${i * 0.12}s">${Pups.img(k)}</span>`).join('')}</div><h1>Mission complete!</h1><p class="bigp">Great job, ${esc(NAME())}! 🦴 +${earned}</p>
         <button class="stickerreveal" id="reveal" title="Open your sticker">🎁</button>
         ${got.map(b => `<p class="newbadge">${b.icon} New badge: ${b.label}!</p>`).join('')}
         <p><button class="btn go big" id="again">Play again</button> <button class="btn big" id="home">🏠 Home</button></p></main>`;
-      Sfx.win(); Voice.say(`Mission complete! Great job, ${SAY()}! Click the present to get your sticker!`);
+      Sfx.win(); Voice.say(`Mission complete! The pups say thank you, ${SAY()}! Click the present to get your sticker!`);
       const r = document.getElementById('reveal');
       r.onclick = () => { if (r.classList.contains('open')) return; r.classList.add('open'); r.textContent = sticker; Sfx.win(); Voice.say(`A new sticker for your sticker book!`); };
       document.getElementById('again').onclick = again; document.getElementById('home').onclick = () => hub();
@@ -153,7 +153,7 @@
 
   function nap() {
     go(() => {
-      $app.innerHTML = `<main class="reward"><div class="napemoji">😴🐶💤</div><h1>The pups need a nap!</h1><p class="bigp">Great playing today, ${esc(NAME())}. See you tomorrow!</p>
+      $app.innerHTML = `<main class="reward"><div class="napemoji"><span class="sleepy">${Pups.img('chase')}</span>💤</div><h1>The pups need a nap!</h1><p class="bigp">Great playing today, ${esc(NAME())}. See you tomorrow!</p>
         <p><button class="btn small" id="more">👪 Grown-up: 10 more minutes</button></p></main>`;
       Voice.say(`The pups are sleepy! Great playing today, ${SAY()}! Let's play again tomorrow!`);
       document.getElementById('more').onclick = () => gate(() => { bonusUntil = Date.now() + 10 * 60000; hub(); });
@@ -200,6 +200,10 @@
           <label class="wide">Extra spelling words (comma separated) <input id="cw" value="${esc((D.customWords || []).join(', '))}" placeholder="MAX, NANA, PAW"></label>
         </div>
         <p><button class="btn" id="test">🔊 Test voice</button> <button class="btn go" id="save">Save</button></p>
+        <h3>Pup pictures</h3>
+        <p class="small">Want the real Paw Patrol pups? Click a pup and pick a picture saved on this laptop. Pictures stay on this laptop (home use only).</p>
+        <div class="picrow">${Pups.keys.map(k => `<div class="pupslot"><label title="Choose a picture"><span class="pupimg">${Pups.img(k)}</span><input type="file" accept="image/*" data-k="${k}" hidden></label>
+          <b>${Games.PUPS[k].name}</b><button class="btn small" data-clear="${k}">Use drawing</button></div>`).join('')}</div>
         <p><button class="btn small" id="exp">⬇ Backup progress</button> <label class="btn small">⬆ Restore backup<input id="imp" type="file" accept=".json" hidden></label>
            <button class="btn small warn" id="reset">Reset all progress</button></p>
         <p class="small">Voice: uses the browser's built-in voices. For the nicest free voice, open this in Microsoft Edge (Natural voices). Recorded/neural voice files are planned (see README).</p></main>`;
@@ -216,6 +220,12 @@
       $('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Store.exportJSON()], { type: 'application/json' }));
         a.download = `pup-letters-${Store.dayKey()}.json`; a.click(); };
       $('imp').onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { Store.importJSON(t); location.reload(); } catch (err) { alert('That file could not be read.'); } }); };
+      $app.querySelectorAll('.pupslot input').forEach(inp => inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        try { const url = await Pups.fromFile(f); if (Pups.setPic(inp.dataset.k, url)) inp.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(inp.dataset.k); }
+        catch (e) { alert('That file is not a picture we can use.'); }
+      });
+      $app.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { Pups.setPic(b.dataset.clear, null); b.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(b.dataset.clear); });
       $('reset').onclick = () => { if (confirm('Erase all progress? This cannot be undone.')) { Store.reset(); location.reload(); } };
     });
   }
