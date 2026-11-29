@@ -76,7 +76,35 @@ const Pups = (() => {
       im.src = URL.createObjectURL(file);
     });
   }
+  // Sticker images cut from a parent-supplied sticker sheet (stored on this laptop only).
+  const ST_KEY = 'pupLetters.stickerpics';
+  let stk = [];
+  try { stk = JSON.parse(localStorage.getItem(ST_KEY) || '[]') || []; } catch (e) {}
+  function saveStickers(list) {
+    try { localStorage.setItem(ST_KEY, JSON.stringify(list)); stk = list; return true; }
+    catch (e) { alert('Not enough room to save all of these stickers. Try a smaller sheet.'); return false; }
+  }
+  const stickerIds = () => stk.map((_, i) => 'img:' + i);
+  const stickerHTML = id => String(id).startsWith('img:') ? (stk[+id.slice(4)] ? `<img src="${stk[+id.slice(4)]}" alt="sticker">` : '⭐') : id;
+  // Cut a sheet image into rows x cols squares (with a small inset to drop the borders).
+  function sliceSheet(file, rows, cols, size = 200) {
+    return new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => {
+        const out = [], cw = im.width / cols, ch = im.height / rows, ins = 0.05;
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const sx = c * cw + cw * ins, sy = r * ch + ch * ins, sw = cw * (1 - 2 * ins), sh = ch * (1 - 2 * ins), m = Math.min(sw, sh);
+          const cv = document.createElement('canvas'); cv.width = cv.height = size;
+          const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, size, size);
+          g.drawImage(im, sx + (sw - m) / 2, sy + (sh - m) / 2, m, m, 0, 0, size, size);
+          out.push(cv.toDataURL('image/webp', 0.88));
+        }
+        URL.revokeObjectURL(im.src); resolve(out);
+      };
+      im.onerror = reject; im.src = URL.createObjectURL(file);
+    });
+  }
   const shield = `<svg viewBox="0 0 100 110" xmlns="http://www.w3.org/2000/svg"><path d="M50 4 L92 18 Q92 76 50 106 Q8 76 8 18Z" fill="#1e4fa3" stroke="#ffd54f" stroke-width="6"/>
     <g fill="#ffd54f"><ellipse cx="50" cy="66" rx="16" ry="13"/><circle cx="30" cy="46" r="7"/><circle cx="43" cy="36" r="7"/><circle cx="57" cy="36" r="7"/><circle cx="70" cy="46" r="7"/></g></svg>`;
-  return { svg, img, setPic, fromFile, has: k => !!pics[k], shield, keys: Object.keys(LOOK) };
+  return { svg, img, setPic, sliceSheet, stickerIds, stickerHTML, saveStickers, stickers: () => stk.slice(), fromFile, has: k => !!pics[k], shield, keys: Object.keys(LOOK) };
 })();

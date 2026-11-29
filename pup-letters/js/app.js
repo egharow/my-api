@@ -8,7 +8,8 @@
   const nameLetters = () => NAME().toUpperCase().split('').filter(c => /[A-Z]/.test(c));
 
   const SKILL = { meet: 'rec', trace: 'trace', pop: 'rec', sound: 'sound', memory: 'rec', keyboard: 'rec', spell: 'spell' };
-  const STICKERS = '🐶🐕🦴🚒🚁🚤🚧♻️❄️🏆⭐🌈🦁🐘🐳🦊🦓🐙🍕🍦🎈🚀🌟🐾🏅🎉🐢🦖🐝🦋'.match(/\p{Extended_Pictographic}️?/gu);
+  const EMOJI_STICKERS = '🐶🐕🦴🚒🚁🚤🚧♻️❄️🏆⭐🌈🦁🐘🐳🦊🦓🐙🍕🍦🎈🚀🌟🐾🏅🎉🐢🦖🐝🦋'.match(/\p{Extended_Pictographic}️?/gu);
+  const STICKERS = () => Pups.stickerIds().concat(EMOJI_STICKERS);
   const BADGES = [
     { id: 'trace1', label: 'First Trace', icon: '✏️', ok: () => Object.values(D.letters).some(l => l.trace > 0) },
     { id: 'name', label: 'Name Master', icon: '🏅', ok: () => nameLetters().length > 0 && nameLetters().every(c => Store.total(c) >= 3) },
@@ -124,8 +125,10 @@
 
   function reward(earned, again) {
     go(() => {
-      const owned = new Set(D.stickers), fresh = STICKERS.filter(s => !owned.has(s));
-      const sticker = (fresh.length ? fresh : STICKERS)[Math.floor(Math.random() * (fresh.length || STICKERS.length))];
+      const all = STICKERS(), owned = new Set(D.stickers), fresh = all.filter(s => !owned.has(s));
+      const freshImg = fresh.filter(s => s.startsWith('img:')); // sheet stickers first
+      const from = freshImg.length ? freshImg : fresh.length ? fresh : all;
+      const sticker = from[Math.floor(Math.random() * from.length)];
       D.stickers.push(sticker); Store.save();
       const got = newBadges();
       $app.innerHTML = `<main class="reward"><div class="confetti">${[...'🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈🎉⭐🦴🐾🎈'].filter(c => c.trim()).map((c, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * 0.4}s">${c}</i>`).join('')}</div>
@@ -135,7 +138,7 @@
         <p><button class="btn go big" id="again">Play again</button> <button class="btn big" id="home">🏠 Home</button></p></main>`;
       Sfx.win(); Voice.say(`Mission complete! The pups say thank you, ${SAY()}! Click the present to get your sticker!`);
       const r = document.getElementById('reveal');
-      r.onclick = () => { if (r.classList.contains('open')) return; r.classList.add('open'); r.textContent = sticker; Sfx.win(); Voice.say(`A new sticker for your sticker book!`); };
+      r.onclick = () => { if (r.classList.contains('open')) return; r.classList.add('open'); r.innerHTML = Pups.stickerHTML(sticker); Sfx.win(); Voice.say(`A new sticker for your sticker book!`); };
       document.getElementById('again').onclick = again; document.getElementById('home').onclick = () => hub();
     });
   }
@@ -144,7 +147,7 @@
     go(() => {
       const owned = new Set(D.stickers);
       $app.innerHTML = header(`<button class="btn small" id="home">🏠</button><b class="logo">📒 ${esc(NAME())}'s Sticker Book</b>`) +
-        `<main class="book">${STICKERS.map(s => `<span class="stk ${owned.has(s) ? 'on' : ''}">${owned.has(s) ? s : '❔'}</span>`).join('')}</main>`;
+        `<main class="book">${STICKERS().map(s => `<span class="stk ${owned.has(s) ? 'on' : ''}">${owned.has(s) ? Pups.stickerHTML(s) : '❔'}</span>`).join('')}</main>`;
       document.getElementById('home').onclick = () => hub();
       $app.querySelectorAll('.stk.on').forEach(s => s.onclick = () => { Sfx.pop(); s.classList.add('wiggle'); setTimeout(() => s.classList.remove('wiggle'), 600); });
       Voice.say(`You have ${owned.size} stickers!`);
@@ -200,6 +203,14 @@
           <label class="wide">Extra spelling words (comma separated) <input id="cw" value="${esc((D.customWords || []).join(', '))}" placeholder="MAX, NANA, PAW"></label>
         </div>
         <p><button class="btn" id="test">🔊 Test voice</button> <button class="btn go" id="save">Save</button></p>
+        <h3>Sticker sheet</h3>
+        <p class="small">Load a sticker sheet picture from this laptop. It's cut into separate stickers here on your laptop. Click a sticker, then click a pup name to use it as that pup's picture. "Add all to sticker book" makes them Lavi's rewards.</p>
+        <p><label class="btn small">📄 Load sticker sheet<input id="sheet" type="file" accept="image/*" hidden></label>
+          Rows <input id="rows" type="number" min="1" max="10" value="5" class="num"> Columns <input id="cols" type="number" min="1" max="10" value="5" class="num">
+          <button class="btn small warn" id="clrstk">Remove sheet stickers (${Pups.stickers().length})</button></p>
+        <div id="sheetgrid" class="sheetgrid"></div>
+        <div id="sheetact" class="sheetact" hidden>Use selected sticker as: ${Pups.keys.map(k => `<button class="btn small" data-assign="${k}">${Games.PUPS[k].name}</button>`).join('')}
+          <button class="btn small go" id="addall">Add all to sticker book</button></div>
         <h3>Pup pictures</h3>
         <p class="small">Want the real Paw Patrol pups? Click a pup and pick a picture saved on this laptop. Pictures stay on this laptop (home use only).</p>
         <div class="picrow">${Pups.keys.map(k => `<div class="pupslot"><label title="Choose a picture"><span class="pupimg">${Pups.img(k)}</span><input type="file" accept="image/*" data-k="${k}" hidden></label>
@@ -225,6 +236,20 @@
         try { const url = await Pups.fromFile(f); if (Pups.setPic(inp.dataset.k, url)) inp.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(inp.dataset.k); }
         catch (e) { alert('That file is not a picture we can use.'); }
       });
+      let tiles = [], sel = -1, lastFile = null;
+      const showTiles = () => { $('sheetgrid').style.gridTemplateColumns = `repeat(${+$('cols').value || 5}, 72px)`;
+        $('sheetgrid').innerHTML = tiles.map((t, i) => `<img src="${t}" data-i="${i}" class="${i === sel ? 'sel' : ''}">`).join('');
+        $('sheetact').hidden = !tiles.length;
+        $('sheetgrid').querySelectorAll('img').forEach(im => im.onclick = () => { sel = +im.dataset.i; showTiles(); }); };
+      const cut = async () => { if (!lastFile) return; try { tiles = await Pups.sliceSheet(lastFile, Math.max(1, +$('rows').value || 5), Math.max(1, +$('cols').value || 5)); sel = -1; showTiles(); } catch (e) { alert('That file is not a picture we can use.'); } };
+      $('sheet').onchange = () => { lastFile = $('sheet').files[0]; cut(); };
+      $('rows').onchange = $('cols').onchange = cut;
+      $app.querySelectorAll('[data-assign]').forEach(b => b.onclick = () => {
+        if (sel < 0) return alert('Click a sticker first.');
+        if (Pups.setPic(b.dataset.assign, tiles[sel])) { const slot = $app.querySelector(`.pupslot input[data-k="${b.dataset.assign}"]`); if (slot) slot.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(b.dataset.assign); b.textContent = '✓ ' + Games.PUPS[b.dataset.assign].name; }
+      });
+      $('addall').onclick = () => { if (Pups.saveStickers(Pups.stickers().concat(tiles))) { $('addall').textContent = `✓ Added ${tiles.length} stickers`; $('clrstk').textContent = `Remove sheet stickers (${Pups.stickers().length})`; } };
+      $('clrstk').onclick = () => { if (confirm('Remove all sheet stickers from the sticker book?')) { Pups.saveStickers([]); D.stickers = D.stickers.filter(s => !s.startsWith('img:')); Store.save(); $('clrstk').textContent = 'Remove sheet stickers (0)'; } };
       $app.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { Pups.setPic(b.dataset.clear, null); b.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(b.dataset.clear); });
       $('reset').onclick = () => { if (confirm('Erase all progress? This cannot be undone.')) { Store.reset(); location.reload(); } };
     });

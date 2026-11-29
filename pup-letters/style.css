@@ -101,3 +101,10 @@ html{background:linear-gradient(#bfe6ff,#e9f7ff 60%,#c8f0c0) fixed}body{backgrou
 .picrow{display:flex;gap:14px;flex-wrap:wrap}
 .pupslot{display:flex;flex-direction:column;align-items:center;gap:4px;background:#fff;border-radius:16px;padding:10px}
 .pupslot label{cursor:pointer}.pupslot .pupimg svg,.pupslot .pupimg img{width:80px;height:80px}
+.num{width:64px}
+.sheetgrid{display:grid;gap:6px;margin:8px 0}
+.sheetgrid img{width:72px;height:72px;border-radius:10px;background:#fff;border:3px solid transparent;cursor:pointer}
+.sheetgrid img.sel{border-color:#43a047;box-shadow:0 0 0 3px #a5d6a7}
+.sheetact{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.stk img,.stickerreveal img{width:96px;height:96px;border-radius:18px;object-fit:cover}
+.stickerreveal img{width:160px;height:160px}
