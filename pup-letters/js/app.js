@@ -215,7 +215,7 @@
         <h3>Pup pictures</h3>
         <p class="small">Want the real Paw Patrol pups? Click a pup and pick a picture saved on this laptop. Pictures stay on this laptop (home use only).</p>
         <div class="picrow">${Pups.keys.map(k => `<div class="pupslot"><label title="Choose a picture"><span class="pupimg">${Pups.img(k)}</span><input type="file" accept="image/*" data-k="${k}" hidden></label>
-          <b>${Games.PUPS[k].name}</b><button class="btn small" data-clear="${k}">Use drawing</button></div>`).join('')}</div>
+          <b>${Games.PUPS[k].name}</b><button class="btn small" data-make3d="${k}">🧊 Make 3D</button><button class="btn small" data-clear="${k}">Use drawing</button></div>`).join('')}</div>
         <p><button class="btn small" id="exp">⬇ Backup progress</button> <label class="btn small">⬆ Restore backup<input id="imp" type="file" accept=".json" hidden></label>
            <button class="btn small warn" id="reset">Reset all progress</button></p>
         <p class="small">Voice: uses the browser's built-in voices. For the nicest free voice, open this in Microsoft Edge (Natural voices). Recorded/neural voice files are planned (see README).</p></main>`;
@@ -251,6 +251,12 @@
       });
       $('addall').onclick = () => { if (Pups.saveStickers(Pups.stickers().concat(tiles))) { $('addall').textContent = `✓ Added ${tiles.length} stickers`; $('clrstk').textContent = `Remove sheet stickers (${Pups.stickers().length})`; } };
       $('clrstk').onclick = () => { if (confirm('Remove all sheet stickers from the sticker book?')) { Pups.saveStickers([]); D.stickers = D.stickers.filter(s => !s.startsWith('img:')); Store.save(); $('clrstk').textContent = 'Remove sheet stickers (0)'; } };
+      $app.querySelectorAll('[data-make3d]').forEach(b => b.onclick = async () => {
+        const k = b.dataset.make3d, src = Pups.picSrc(k);
+        if (!src) return alert('First click the pup above and choose a picture, then press Make 3D.');
+        const url = await Pups.editor3d(src);
+        if (url && Pups.set3d(k, url)) b.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(k);
+      });
       $app.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { Pups.setPic(b.dataset.clear, null); b.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(b.dataset.clear); });
       $('reset').onclick = () => { if (confirm('Erase all progress? This cannot be undone.')) { Store.reset(); location.reload(); } };
     });

@@ -144,6 +144,17 @@ html{background:linear-gradient(#bfe6ff,#e9f7ff 60%,#c8f0c0) fixed}body{backgrou
 .pupparade{perspective:800px}
 @keyframes flip3d{0%,100%{transform:translateY(0) rotateY(0)}30%{transform:translateY(-30px) rotateY(180deg)}60%{transform:translateY(0) rotateY(360deg)}}
 @media (prefers-reduced-motion:reduce){.pupcard .pupimg svg,.pupcard .pupimg img,.pupface,.pupparade span{animation:none!important}}
+/* v0.6: 3D cut-out pups */
+.p3d{display:inline-block;position:relative;width:104px;height:104px;perspective:500px;vertical-align:middle}
+.p3d-rot{position:absolute;inset:0;transform-style:preserve-3d;animation:sway 4s ease-in-out infinite}
+.p3d img.l{position:absolute;inset:0;width:100%!important;height:100%!important;border:0!important;border-radius:0!important;object-fit:contain;animation:none!important}
+.p3d-shadow{position:absolute;left:18%;right:18%;bottom:-4%;height:12%;border-radius:50%;background:radial-gradient(rgba(0,0,0,.35),transparent 70%)}
+@keyframes sway{0%,100%{transform:rotateY(-32deg)}50%{transform:rotateY(32deg)}}
+.pupcard.tilted .p3d-rot{animation:none;transform:rotateY(calc(var(--ry, 0deg) * 2.6)) rotateX(var(--rx, 0deg))}
+.pupimg:has(.p3d),.pupface:has(.p3d){filter:none}
+.pupface:has(.p3d){background:transparent!important}
+.pupslot .p3d{width:80px;height:80px}.pupparade .p3d,.sleepy .p3d{width:110px;height:110px}
+.ed3d canvas{width:320px;height:320px;border-radius:16px;cursor:crosshair;background:repeating-conic-gradient(#e6e6e6 0 25%,#fff 0 50%) 0 0/20px 20px}
 
 </style>
 </head>
@@ -475,10 +486,86 @@ const Pups = (() => {
       ${hat(c)}
     </svg>`;
   }
-  const img = (key) => pics[key] ? `<img src="${pics[key]}" alt="${key}">` : svg(key);
+  // 3D pups: a background-free cut-out stacked in depth, so it turns like a thick toy figure.
+  const P3D_KEY = 'pupLetters.pics3d';
+  let p3d = {};
+  try { p3d = JSON.parse(localStorage.getItem(P3D_KEY) || '{}') || {}; } catch (e) {}
+  function set3d(key, url) {
+    if (url) p3d[key] = url; else delete p3d[key];
+    try { localStorage.setItem(P3D_KEY, JSON.stringify(p3d)); return true; }
+    catch (e) { delete p3d[key]; alert('Not enough room to save this 3D pup. Try a smaller picture.'); return false; }
+  }
+  function stack(src) {
+    const N = 10; let h = '';
+    for (let i = N - 1; i >= 0; i--) h += `<img class="l" src="${src}" alt="" style="transform:translateZ(${(-i * 1.6).toFixed(1)}px)${i ? `;filter:brightness(${(0.42 + 0.03 * (N - i)).toFixed(2)})` : ''}">`;
+    return `<span class="p3d"><i class="p3d-shadow"></i><span class="p3d-rot">${h}</span></span>`;
+  }
+  const img = (key) => p3d[key] ? stack(p3d[key]) : pics[key] ? `<img src="${pics[key]}" alt="${key}">` : svg(key);
+
+  // Editor: removes the background (auto + click-to-remove), then crops and saves a transparent cut-out.
+  function editor3d(src) {
+    return new Promise(resolve => {
+      const S = 256, m = document.createElement('div'); m.className = 'modal';
+      m.innerHTML = `<div class="card ed3d"><h2>🧊 Make a 3D pup</h2>
+        <p class="small">The background is removed automatically. If some is left, click on it to remove it. When only the pup is left, press Save.</p>
+        <canvas width="${S}" height="${S}"></canvas>
+        <p><button class="btn" data-a="reset">↺ Start over</button> <button class="btn" data-a="auto">✨ Auto remove</button>
+           <button class="btn go" data-a="save">Save 3D pup</button> <button class="btn" data-a="x">Cancel</button></p></div>`;
+      document.body.appendChild(m);
+      const cv = m.querySelector('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
+      const im = new Image();
+      const reset = () => { g.clearRect(0, 0, S, S); g.drawImage(im, 0, 0, S, S); };
+      const diff = (p, i, j) => Math.abs(p[i * 4] - p[j * 4]) + Math.abs(p[i * 4 + 1] - p[j * 4 + 1]) + Math.abs(p[i * 4 + 2] - p[j * 4 + 2]);
+      function fill(seeds, tol, bg, bgTol) {
+        const d = g.getImageData(0, 0, S, S), p = d.data, seen = new Uint8Array(S * S), st = [];
+        seeds.forEach(i => { if (!seen[i]) { seen[i] = 1; st.push(i); } });
+        while (st.length) {
+          const i = st.pop(), x = i % S, y = (i / S) | 0;
+          for (const j of [x > 0 ? i - 1 : -1, x < S - 1 ? i + 1 : -1, y > 0 ? i - S : -1, y < S - 1 ? i + S : -1]) {
+            if (j < 0 || seen[j]) continue;
+            const clear = p[j * 4 + 3] === 0;
+            if (!clear) {
+              if (diff(p, i, j) > tol) continue;
+              if (bg && Math.abs(p[j * 4] - bg[0]) + Math.abs(p[j * 4 + 1] - bg[1]) + Math.abs(p[j * 4 + 2] - bg[2]) > bgTol) continue;
+            }
+            seen[j] = 1; st.push(j);
+          }
+        }
+        for (let i = 0; i < S * S; i++) if (seen[i]) p[i * 4 + 3] = 0;
+        for (let i = 0; i < S * S; i++) { // soften the edge
+          if (p[i * 4 + 3] !== 255) continue;
+          const x = i % S, y = (i / S) | 0;
+          if ((x > 0 && !p[(i - 1) * 4 + 3]) || (x < S - 1 && !p[(i + 1) * 4 + 3]) || (y > 0 && !p[(i - S) * 4 + 3]) || (y < S - 1 && !p[(i + S) * 4 + 3])) p[i * 4 + 3] = 160;
+        }
+        g.putImageData(d, 0, 0);
+      }
+      function auto() {
+        const p = g.getImageData(0, 0, S, S).data, seeds = [], sum = [0, 0, 0];
+        for (let k = 0; k < S; k++) seeds.push(k, (S - 1) * S + k, k * S, k * S + S - 1);
+        seeds.forEach(i => { sum[0] += p[i * 4]; sum[1] += p[i * 4 + 1]; sum[2] += p[i * 4 + 2]; });
+        fill(seeds, 40, sum.map(v => v / seeds.length), 220);
+      }
+      function save() {
+        const p = g.getImageData(0, 0, S, S).data; let x0 = S, y0 = S, x1 = -1, y1 = -1;
+        for (let i = 0; i < S * S; i++) if (p[i * 4 + 3] > 20) { const x = i % S, y = (i / S) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+        if (x1 < 0) return alert('The whole picture was removed. Press Start over.');
+        const w = x1 - x0 + 1, h = y1 - y0 + 1, k = (S * 0.92) / Math.max(w, h), out = document.createElement('canvas');
+        out.width = out.height = S;
+        out.getContext('2d').drawImage(cv, x0, y0, w, h, (S - w * k) / 2, S - h * k - S * 0.04, w * k, h * k);
+        done(out.toDataURL('image/webp', 0.92));
+      }
+      const done = v => { m.remove(); resolve(v); };
+      cv.onclick = e => { const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * S), y = Math.floor((e.clientY - r.top) / r.height * S); fill([y * S + x], 30, null, 0); };
+      m.querySelectorAll('[data-a]').forEach(b => b.onclick = () => ({ reset, auto, save, x: () => done(null) })[b.dataset.a]());
+      im.onload = () => { reset(); auto(); };
+      im.onerror = () => done(null);
+      im.src = src;
+    });
+  }
 
   function setPic(key, dataUrl) {
     if (dataUrl) pics[key] = dataUrl; else delete pics[key];
+    if (p3d[key]) set3d(key, null); // a new picture replaces the old 3D pup
     try { localStorage.setItem(PICS_KEY, JSON.stringify(pics)); return true; }
     catch (e) { delete pics[key]; alert('That picture is too big to save. Try a smaller one.'); return false; }
   }
@@ -527,7 +614,7 @@ const Pups = (() => {
   }
   const shield = `<svg viewBox="0 0 100 110" xmlns="http://www.w3.org/2000/svg"><path d="M50 4 L92 18 Q92 76 50 106 Q8 76 8 18Z" fill="#1e4fa3" stroke="#ffd54f" stroke-width="6"/>
     <g fill="#ffd54f"><ellipse cx="50" cy="66" rx="16" ry="13"/><circle cx="30" cy="46" r="7"/><circle cx="43" cy="36" r="7"/><circle cx="57" cy="36" r="7"/><circle cx="70" cy="46" r="7"/></g></svg>`;
-  return { svg, img, setPic, sliceSheet, stickerIds, stickerHTML, saveStickers, stickers: () => stk.slice(), fromFile, has: k => !!pics[k], shield, keys: Object.keys(LOOK) };
+  return { svg, img, setPic, set3d, editor3d, picSrc: k => pics[k], is3d: k => !!p3d[k], sliceSheet, stickerIds, stickerHTML, saveStickers, stickers: () => stk.slice(), fromFile, has: k => !!pics[k], shield, keys: Object.keys(LOOK) };
 })();
 
 </script>
@@ -987,7 +1074,7 @@ const Games = (() => {
         <h3>Pup pictures</h3>
         <p class="small">Want the real Paw Patrol pups? Click a pup and pick a picture saved on this laptop. Pictures stay on this laptop (home use only).</p>
         <div class="picrow">${Pups.keys.map(k => `<div class="pupslot"><label title="Choose a picture"><span class="pupimg">${Pups.img(k)}</span><input type="file" accept="image/*" data-k="${k}" hidden></label>
-          <b>${Games.PUPS[k].name}</b><button class="btn small" data-clear="${k}">Use drawing</button></div>`).join('')}</div>
+          <b>${Games.PUPS[k].name}</b><button class="btn small" data-make3d="${k}">🧊 Make 3D</button><button class="btn small" data-clear="${k}">Use drawing</button></div>`).join('')}</div>
         <p><button class="btn small" id="exp">⬇ Backup progress</button> <label class="btn small">⬆ Restore backup<input id="imp" type="file" accept=".json" hidden></label>
            <button class="btn small warn" id="reset">Reset all progress</button></p>
         <p class="small">Voice: uses the browser's built-in voices. For the nicest free voice, open this in Microsoft Edge (Natural voices). Recorded/neural voice files are planned (see README).</p></main>`;
@@ -1023,6 +1110,12 @@ const Games = (() => {
       });
       $('addall').onclick = () => { if (Pups.saveStickers(Pups.stickers().concat(tiles))) { $('addall').textContent = `✓ Added ${tiles.length} stickers`; $('clrstk').textContent = `Remove sheet stickers (${Pups.stickers().length})`; } };
       $('clrstk').onclick = () => { if (confirm('Remove all sheet stickers from the sticker book?')) { Pups.saveStickers([]); D.stickers = D.stickers.filter(s => !s.startsWith('img:')); Store.save(); $('clrstk').textContent = 'Remove sheet stickers (0)'; } };
+      $app.querySelectorAll('[data-make3d]').forEach(b => b.onclick = async () => {
+        const k = b.dataset.make3d, src = Pups.picSrc(k);
+        if (!src) return alert('First click the pup above and choose a picture, then press Make 3D.');
+        const url = await Pups.editor3d(src);
+        if (url && Pups.set3d(k, url)) b.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(k);
+      });
       $app.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { Pups.setPic(b.dataset.clear, null); b.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(b.dataset.clear); });
       $('reset').onclick = () => { if (confirm('Erase all progress? This cannot be undone.')) { Store.reset(); location.reload(); } };
     });
