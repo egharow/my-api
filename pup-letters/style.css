@@ -147,3 +147,15 @@ html{background:linear-gradient(#bfe6ff,#e9f7ff 60%,#c8f0c0) fixed}body{backgrou
 .pupface:has(.p3d){background:transparent!important}
 .pupslot .p3d{width:80px;height:80px}.pupparade .p3d,.sleepy .p3d{width:110px;height:110px}
 .ed3d canvas{width:320px;height:320px;border-radius:16px;cursor:crosshair;background:repeating-conic-gradient(#e6e6e6 0 25%,#fff 0 50%) 0 0/20px 20px}
+/* v0.7: real 3D (WebGL) pups */
+canvas.p3dc{width:104px;height:104px;display:block;background:none!important;border-radius:0!important;box-shadow:none!important;animation:none!important}
+.pupslot canvas.p3dc{width:80px;height:80px}.pupparade canvas.p3dc{width:120px;height:120px}.sleepy canvas.p3dc{width:160px;height:160px}
+.pupface canvas.p3dc{width:110px;height:110px}
+.pupimg:has(.p3dc),.pupface:has(.p3dc){filter:drop-shadow(0 10px 8px rgba(0,0,0,.3))}
+.pupface:has(.p3dc){background:transparent!important}
+/* spinning is done in 3D, so keep only the jump in CSS */
+@keyframes jumponly{0%,100%{transform:none}35%{transform:translateY(-46px) scale(1.12)}70%{transform:translateY(-16px)}85%{transform:scale(1.08,.92)}}
+.pupface.happy:has(.p3dc){animation:jumponly 1s ease-out}
+.pupface.oops:has(.p3dc){animation:none}
+.pupcard.go .pupimg:has(.p3dc){animation:jumponly 1s ease-out}
+.pupparade span:has(.p3dc){animation:hop .9s infinite}

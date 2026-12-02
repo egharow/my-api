@@ -60,6 +60,7 @@ const Pups = (() => {
   try { p3d = JSON.parse(localStorage.getItem(P3D_KEY) || '{}') || {}; } catch (e) {}
   function set3d(key, url) {
     if (url) p3d[key] = url; else delete p3d[key];
+    if (typeof Pup3D !== 'undefined') Pup3D.forget(key);
     try { localStorage.setItem(P3D_KEY, JSON.stringify(p3d)); return true; }
     catch (e) { delete p3d[key]; alert('Not enough room to save this 3D pup. Try a smaller picture.'); return false; }
   }
@@ -68,21 +69,40 @@ const Pups = (() => {
     for (let i = N - 1; i >= 0; i--) h += `<img class="l" src="${src}" alt="" style="transform:translateZ(${(-i * 1.6).toFixed(1)}px)${i ? `;filter:brightness(${(0.42 + 0.03 * (N - i)).toFixed(2)})` : ''}">`;
     return `<span class="p3d"><i class="p3d-shadow"></i><span class="p3d-rot">${h}</span></span>`;
   }
-  const img = (key) => p3d[key] ? stack(p3d[key]) : pics[key] ? `<img src="${pics[key]}" alt="${key}">` : svg(key);
+  const img = (key) => p3d[key] ? (typeof Pup3D !== 'undefined' && Pup3D.available() ? Pup3D.html(key) : stack(p3d[key])) : pics[key] ? `<img src="${pics[key]}" alt="${key}">` : svg(key);
 
   // Editor: removes the background (auto + click-to-remove), then crops and saves a transparent cut-out.
   function editor3d(src) {
     return new Promise(resolve => {
       const S = 256, m = document.createElement('div'); m.className = 'modal';
       m.innerHTML = `<div class="card ed3d"><h2>🧊 Make a 3D pup</h2>
-        <p class="small">The background is removed automatically. If some is left, click on it to remove it. When only the pup is left, press Save.</p>
+        <p class="small">The background is removed automatically. If some is left, click it to remove it. If too much was removed, switch to "Click brings back" and click that part. When only the pup is left, press Save.</p>
         <canvas width="${S}" height="${S}"></canvas>
-        <p><button class="btn" data-a="reset">↺ Start over</button> <button class="btn" data-a="auto">✨ Auto remove</button>
+        <p><button class="btn" data-a="reset">↺ Start over</button> <button class="btn" data-a="auto">✨ Auto remove</button> <button class="btn" data-a="mode">🧽 Click removes</button>
            <button class="btn go" data-a="save">Save 3D pup</button> <button class="btn" data-a="x">Cancel</button></p></div>`;
       document.body.appendChild(m);
       const cv = m.querySelector('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
       const im = new Image();
-      const reset = () => { g.clearRect(0, 0, S, S); g.drawImage(im, 0, 0, S, S); };
+      let orig = null, mode = 'remove';
+      const reset = () => { g.clearRect(0, 0, S, S); g.drawImage(im, 0, 0, S, S); orig = g.getImageData(0, 0, S, S); };
+      // Restore transparent pockets that are completely surrounded by the pup (e.g. a white chest or eye shine).
+      function fillHoles() {
+        const d = g.getImageData(0, 0, S, S), p = d.data, out = new Uint8Array(S * S), st = [];
+        for (let k = 0; k < S; k++) for (const i of [k, (S - 1) * S + k, k * S, k * S + S - 1]) if (!p[i * 4 + 3] && !out[i]) { out[i] = 1; st.push(i); }
+        while (st.length) { const i = st.pop(), x = i % S;
+          for (const j of [x > 0 ? i - 1 : -1, x < S - 1 ? i + 1 : -1, i - S, i + S]) if (j >= 0 && j < S * S && !out[j] && p[j * 4 + 3] < 200) { out[j] = 1; st.push(j); } }
+        for (let i = 0; i < S * S; i++) if (!out[i] && p[i * 4 + 3] < 255) p[i * 4 + 3] = orig.data[i * 4 + 3];
+        g.putImageData(d, 0, 0);
+      }
+      // "Bring back" mode: restore the clicked area from the original picture.
+      function restore(seed) {
+        const d = g.getImageData(0, 0, S, S), p = d.data, o = orig.data, seen = new Uint8Array(S * S), st = [seed]; seen[seed] = 1;
+        const df = (i, j) => Math.abs(o[i * 4] - o[j * 4]) + Math.abs(o[i * 4 + 1] - o[j * 4 + 1]) + Math.abs(o[i * 4 + 2] - o[j * 4 + 2]);
+        while (st.length) { const i = st.pop(), x = i % S;
+          for (const j of [x > 0 ? i - 1 : -1, x < S - 1 ? i + 1 : -1, i - S, i + S]) if (j >= 0 && j < S * S && !seen[j] && df(i, j) < 24) { seen[j] = 1; st.push(j); } }
+        for (let i = 0; i < S * S; i++) if (seen[i]) { p[i * 4 + 3] = o[i * 4 + 3]; }
+        g.putImageData(d, 0, 0);
+      }
       const diff = (p, i, j) => Math.abs(p[i * 4] - p[j * 4]) + Math.abs(p[i * 4 + 1] - p[j * 4 + 1]) + Math.abs(p[i * 4 + 2] - p[j * 4 + 2]);
       function fill(seeds, tol, bg, bgTol) {
         const d = g.getImageData(0, 0, S, S), p = d.data, seen = new Uint8Array(S * S), st = [];
@@ -129,7 +149,7 @@ const Pups = (() => {
         const p = g.getImageData(0, 0, S, S).data, seeds = [], sum = [0, 0, 0];
         for (let k = 0; k < S; k++) seeds.push(k, (S - 1) * S + k, k * S, k * S + S - 1);
         seeds.forEach(i => { sum[0] += p[i * 4]; sum[1] += p[i * 4 + 1]; sum[2] += p[i * 4 + 2]; });
-        fill(seeds, 40, sum.map(v => v / seeds.length), 220);
+        fill(seeds, 20, sum.map(v => v / seeds.length), 110); fillHoles();
       }
       function save() {
         const p = g.getImageData(0, 0, S, S).data; let x0 = S, y0 = S, x1 = -1, y1 = -1;
@@ -141,8 +161,11 @@ const Pups = (() => {
         done(out.toDataURL('image/webp', 0.92));
       }
       const done = v => { m.remove(); resolve(v); };
-      cv.onclick = e => { const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * S), y = Math.floor((e.clientY - r.top) / r.height * S); fill([y * S + x], 30, null, 0); };
-      m.querySelectorAll('[data-a]').forEach(b => b.onclick = () => ({ reset, auto, save, x: () => done(null) })[b.dataset.a]());
+      cv.onclick = e => { const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * S), y = Math.floor((e.clientY - r.top) / r.height * S);
+        if (mode === 'restore') restore(y * S + x); else fill([y * S + x], 30, null, 0); };
+      const mb = m.querySelector('[data-a="mode"]');
+      const setMode = v => { mode = v; mb.textContent = v === 'remove' ? '🧽 Click removes' : '🖌️ Click brings back'; mb.classList.toggle('go', v === 'restore'); };
+      m.querySelectorAll('[data-a]').forEach(b => b.onclick = () => ({ reset, auto, save, mode: () => setMode(mode === 'remove' ? 'restore' : 'remove'), x: () => done(null) })[b.dataset.a]());
       im.onload = () => { reset(); auto(); };
       im.onerror = () => done(null);
       im.src = src;
@@ -200,5 +223,5 @@ const Pups = (() => {
   }
   const shield = `<svg viewBox="0 0 100 110" xmlns="http://www.w3.org/2000/svg"><path d="M50 4 L92 18 Q92 76 50 106 Q8 76 8 18Z" fill="#1e4fa3" stroke="#ffd54f" stroke-width="6"/>
     <g fill="#ffd54f"><ellipse cx="50" cy="66" rx="16" ry="13"/><circle cx="30" cy="46" r="7"/><circle cx="43" cy="36" r="7"/><circle cx="57" cy="36" r="7"/><circle cx="70" cy="46" r="7"/></g></svg>`;
-  return { svg, img, setPic, set3d, editor3d, picSrc: k => pics[k], is3d: k => !!p3d[k], sliceSheet, stickerIds, stickerHTML, saveStickers, stickers: () => stk.slice(), fromFile, has: k => !!pics[k], shield, keys: Object.keys(LOOK) };
+  return { src3d: k => p3d[k], svg, img, setPic, set3d, editor3d, picSrc: k => pics[k], is3d: k => !!p3d[k], sliceSheet, stickerIds, stickerHTML, saveStickers, stickers: () => stk.slice(), fromFile, has: k => !!pics[k], shield, keys: Object.keys(LOOK) };
 })();

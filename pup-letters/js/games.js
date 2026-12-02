@@ -89,7 +89,9 @@ const Games = (() => {
       if (done || !(down || (hover && e.pointerType === 'mouse'))) return;
       const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 100, y = (e.clientY - r.top) / r.height * 100;
       const s = strokes[cur]; let best = -1;
-      for (let i = prog; i < Math.min(s.length, prog + LOOK); i++) if (Math.hypot(s[i][0] - x, s[i][1] - y) < TOL) best = i;
+      if (prog === 0) { // a stroke only starts when the pointer touches its green start dot
+        if (Math.hypot(s[0][0] - x, s[0][1] - y) < 8) best = 0;
+      } else for (let i = prog; i < Math.min(s.length, prog + LOOK); i++) if (Math.hypot(s[i][0] - x, s[i][1] - y) < TOL) best = i;
       if (best >= 0) { demo = null; prog = best + 1; if (prog % 6 === 0) Sfx.tap(); } else if (down) wander++;
       if (prog >= s.length - 1) { cur++; prog = 0; if (cur >= strokes.length) win(); else { Sfx.pop(); Voice.say(`Now number ${cur + 1}!`); } }
     }
