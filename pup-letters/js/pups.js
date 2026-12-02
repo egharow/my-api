@@ -78,13 +78,16 @@ const Pups = (() => {
       m.innerHTML = `<div class="card ed3d"><h2>🧊 Make a 3D pup</h2>
         <p class="small">The background is removed automatically. If some is left, click it to remove it. If too much was removed, switch to "Click brings back" and click that part. When only the pup is left, press Save.</p>
         <canvas width="${S}" height="${S}"></canvas>
-        <p><button class="btn" data-a="reset">↺ Start over</button> <button class="btn" data-a="auto">✨ Auto remove</button> <button class="btn" data-a="mode">🧽 Click removes</button>
+        <p><button class="btn" data-a="reset">↺ Start over</button> <button class="btn" data-a="auto">✨ Auto remove</button> <button class="btn" data-a="mode">🧽 Click removes</button> <button class="btn" data-a="undo">↶ Undo</button>
            <button class="btn go" data-a="save">Save 3D pup</button> <button class="btn" data-a="x">Cancel</button></p></div>`;
       document.body.appendChild(m);
       const cv = m.querySelector('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
       const im = new Image();
       let orig = null, mode = 'remove';
       const reset = () => { g.clearRect(0, 0, S, S); g.drawImage(im, 0, 0, S, S); orig = g.getImageData(0, 0, S, S); };
+      const history = [];
+      const snap = () => { history.push(g.getImageData(0, 0, S, S)); if (history.length > 30) history.shift(); };
+      const undo = () => { if (history.length) g.putImageData(history.pop(), 0, 0); };
       // Restore transparent pockets that are completely surrounded by the pup (e.g. a white chest or eye shine).
       function fillHoles() {
         const d = g.getImageData(0, 0, S, S), p = d.data, out = new Uint8Array(S * S), st = [];
@@ -125,7 +128,6 @@ const Pups = (() => {
           const x = i % S, y = (i / S) | 0;
           if ((x > 0 && !p[(i - 1) * 4 + 3]) || (x < S - 1 && !p[(i + 1) * 4 + 3]) || (y > 0 && !p[(i - S) * 4 + 3]) || (y < S - 1 && !p[(i + S) * 4 + 3])) p[i * 4 + 3] = 160;
         }
-        keepLargest(p);
         g.putImageData(d, 0, 0);
       }
       // Keep only the biggest connected shape (the pup); drop leftover lines and specks.
@@ -149,7 +151,9 @@ const Pups = (() => {
         const p = g.getImageData(0, 0, S, S).data, seeds = [], sum = [0, 0, 0];
         for (let k = 0; k < S; k++) seeds.push(k, (S - 1) * S + k, k * S, k * S + S - 1);
         seeds.forEach(i => { sum[0] += p[i * 4]; sum[1] += p[i * 4 + 1]; sum[2] += p[i * 4 + 2]; });
-        fill(seeds, 20, sum.map(v => v / seeds.length), 110); fillHoles();
+        fill(seeds, 20, sum.map(v => v / seeds.length), 110);
+        { const d = g.getImageData(0, 0, S, S); keepLargest(d.data); g.putImageData(d, 0, 0); }
+        fillHoles();
       }
       function save() {
         const p = g.getImageData(0, 0, S, S).data; let x0 = S, y0 = S, x1 = -1, y1 = -1;
@@ -162,10 +166,20 @@ const Pups = (() => {
       }
       const done = v => { m.remove(); resolve(v); };
       cv.onclick = e => { const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * S), y = Math.floor((e.clientY - r.top) / r.height * S);
-        if (mode === 'restore') restore(y * S + x); else fill([y * S + x], 30, null, 0); };
+        snap();
+        if (mode === 'restore') restore(y * S + x);
+        else { // only spread through colors close to the one clicked, so it can't run into the pup's fur
+          // use the typical color around the click (not one blended edge pixel), and start from every nearby pixel of that color
+          const R = 3, w = g.getImageData(0, 0, S, S).data, chans = [[], [], []], near = [];
+          for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= S || yy >= S) continue;
+            const i = yy * S + xx; if (!w[i * 4 + 3]) continue; near.push(i); for (let c = 0; c < 3; c++) chans[c].push(w[i * 4 + c]); }
+          if (!near.length) return;
+          const med = chans.map(v => v.sort((m, n) => m - n)[v.length >> 1]);
+          const close = i => Math.abs(w[i * 4] - med[0]) + Math.abs(w[i * 4 + 1] - med[1]) + Math.abs(w[i * 4 + 2] - med[2]) < 60;
+          fill(near.filter(close), 45, med, 75); } };
       const mb = m.querySelector('[data-a="mode"]');
       const setMode = v => { mode = v; mb.textContent = v === 'remove' ? '🧽 Click removes' : '🖌️ Click brings back'; mb.classList.toggle('go', v === 'restore'); };
-      m.querySelectorAll('[data-a]').forEach(b => b.onclick = () => ({ reset, auto, save, mode: () => setMode(mode === 'remove' ? 'restore' : 'remove'), x: () => done(null) })[b.dataset.a]());
+      m.querySelectorAll('[data-a]').forEach(b => b.onclick = () => ({ reset: () => { snap(); reset(); }, auto: () => { snap(); auto(); }, undo, save, mode: () => setMode(mode === 'remove' ? 'restore' : 'remove'), x: () => done(null) })[b.dataset.a]());
       im.onload = () => { reset(); auto(); };
       im.onerror = () => done(null);
       im.src = src;
