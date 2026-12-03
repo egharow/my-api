@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Realistic 3D Dog</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: "Segoe UI", system-ui, sans-serif; background: #dcecf7; overflow: hidden; }
+  [hidden] { display: none !important; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; cursor: grab; touch-action: none; }
+  #stage canvas:active { cursor: grabbing; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 18px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; pointer-events: none; }
+  #ui > * { pointer-events: auto; }
+  button { font: 700 22px/1 inherit; font-family: inherit; padding: 14px 22px; border: 0; border-radius: 18px; background: #fff; color: #234; box-shadow: 0 4px 0 #9bb3c7, 0 6px 16px rgba(0,0,0,.15); cursor: pointer; }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #9bb3c7; }
+  button.on { background: #ffd84d; box-shadow: 0 4px 0 #c9a21d, 0 6px 16px rgba(0,0,0,.15); }
+  button:disabled { opacity: .4; cursor: default; }
+  label.spin { align-self: center; background: rgba(255,255,255,.85); padding: 10px 14px; border-radius: 14px; font-weight: 600; color: #234; }
+  #corner { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; align-items: center; }
+  #corner button { font-size: 14px; padding: 8px 12px; border-radius: 10px; }
+  #corner details { background: rgba(255,255,255,.85); border-radius: 10px; padding: 6px 10px; font-size: 13px; max-width: 320px; color: #345; }
+  #pick { position: fixed; inset: 0; display: grid; place-items: center; }
+  .card { background: #fff; border-radius: 24px; padding: 28px 32px; max-width: 560px; box-shadow: 0 10px 40px rgba(0,0,0,.15); color: #234; }
+  .card h1 { margin: 0 0 8px; font-size: 28px; }
+  .card ol { padding-left: 22px; line-height: 1.6; }
+  .card a { color: #1769aa; }
+  .file { display: inline-block; margin-top: 8px; font: 700 20px inherit; font-family: inherit; padding: 14px 22px; border-radius: 16px; background: #ffd84d; box-shadow: 0 4px 0 #c9a21d; cursor: pointer; }
+  .file input { display: none; }
+  #msg { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); font-weight: 600; color: #234; background: rgba(255,255,255,.9); border-radius: 12px; padding: 8px 14px; }
+  #msg:empty { display: none; }
+  #msg.bad { color: #b00020; }
+  .small { font-size: 13px; color: #678; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="pick">
+  <div class="card">
+    <h1>🐶 Realistic 3D dog</h1>
+    <p>This page shows a realistic 3D Labrador made by <b>FeralMotion</b>. The dog file is free, but its license doesn't allow sharing it, so you download it yourself once:</p>
+    <ol>
+      <li>Go to <a href="https://feralmotion.itch.io/labrador" target="_blank" rel="noopener">feralmotion.itch.io/labrador</a> and click <b>Download Now</b>.</li>
+      <li>Click <b>No thanks, just take me to the downloads</b> (or tip if you like), then download <b>Labrador_GameAsset.zip</b>.</li>
+      <li>Unzip it and find the file ending in <b>.glb</b>.</li>
+      <li>Choose that file below (or drag it onto this page). It's remembered, so you only do this once.</li>
+    </ol>
+    <label class="file">Choose the .glb file<input id="file" type="file" accept=".glb"></label>
+    <p class="small">Any other animated .glb animal also works.</p>
+  </div>
+</div>
+
+<div id="ui" hidden>
+  <button id="bIdle">🧍 Stand</button>
+  <button id="bWalk">🚶 Walk</button>
+  <button id="bSit">🪑 Sit</button>
+  <button id="bBark">🔊 Bark</button>
+  <label class="spin"><input id="spin" type="checkbox" checked> Turn by himself</label>
+</div>
+
+<div id="corner">
+  <details><summary>Info</summary>Drag to spin him. Scroll to zoom. Click him to bark.<br><br>Animations in this file: <span id="clipnames"></span><br><br>3D dog model by FeralMotion (feralmotion.itch.io). 3D engine: three.js (MIT license).</details>
+  <button id="bChange">Change dog file</button>
+</div>
+<div id="msg"></div>
+
+<script>/*APP*/</script>
+</body>
+</html>
