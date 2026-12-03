@@ -209,7 +209,7 @@ function vnoise(x, y, z) {
     l(l(c(0, 0, 1), c(1, 0, 1), u), l(c(0, 1, 1), c(1, 1, 1), u), v), w);
 }
 
-function buildPart(prims, cell, colorAt, furAt) {
+function buildPart(prims, cell, colorAt, furAt, post) {
   prims.forEach(remapPrim);
   prims.forEach(primBox);
   const lo = [0, 1, 2].map((i) => Math.min(...prims.map((p) => p.lo[i])));
@@ -220,7 +220,7 @@ function buildPart(prims, cell, colorAt, furAt) {
       if (x < p.lo[0] || y < p.lo[1] || z < p.lo[2] || x > p.hi[0] || y > p.hi[1] || z > p.hi[2]) continue;
       d = smin(d, evalPrim(p, x, y, z), p.k || 0);
     }
-    return d;
+    return post ? post(d, x, y, z) : d;
   };
   const nx = Math.ceil((hi[0] - lo[0]) / cell) + 1, ny = Math.ceil((hi[1] - lo[1]) / cell) + 1, nz = Math.ceil((hi[2] - lo[2]) / cell) + 1;
   const F = new Float32Array(nx * ny * nz);
@@ -519,12 +519,84 @@ for (const s of ['L', 'R']) addFurry(buildPart(earPrims(s), 0.004, (out, x, y, z
 addFurry(buildPart(JAW, 0.004, (out) => out.copy(MUZ), () => 0.35));
 {
   const geo = buildPart(BANDANA, 0.003, (out, x, y, z) => out.copy(GREEN).multiplyScalar(0.9 + 0.2 * vnoise(x * 60, y * 60, z * 60)));
+  var bandanaMesh;
   const m = new THREE.SkinnedMesh(geo, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.75, sheen: 1, sheenColor: new THREE.Color('#8fe0a8'), sheenRoughness: 0.4 }));
   m.bind(skeleton, new THREE.Matrix4());
   m.castShadow = true; m.frustumCulled = false;
   dog.add(m);
+  bandanaMesh = m;
 }
 console.log('built in', Math.round(performance.now() - t0), 'ms');
+
+
+// =====================================================================
+// 7b. Outfit: firefighter gear (original design: black helmet with an "L" shield, tan turnout coat)
+// =====================================================================
+const outfit = new THREE.Group(); // rigid helmet pieces are parented to the head bone; coat is skinned
+const outfitParts = [];
+{
+  // --- turnout coat: a hollow shell just outside the torso, open at chest, rump and belly ---
+  const torso = [
+    ell([0, 0.43, 0.09], [0.10, 0.12, 0.13], { bone: 'chest', k: 0.06, tag: 'vest' }),
+    ell([0, 0.42, -0.06], [0.09, 0.095, 0.13], { bone: 'spine', k: 0.07, tag: 'vest' }),
+    ell([0, 0.42, -0.21], [0.092, 0.10, 0.10], { bone: 'pelvis', k: 0.06, tag: 'vest' }),
+  ];
+  const yCut = remapY(0.345);
+  const coatField = (d, x, y, z) => {
+    let s = Math.max(d - 0.018, -(d - 0.006));
+    const strap = Math.abs(z + 0.0) < 0.022 || Math.abs(z - 0.13) < 0.02;
+    s = Math.max(s, z - 0.19, -0.235 - z);
+    if (!strap) s = Math.max(s, yCut - y);
+    return s;
+  };
+  const TANC = new THREE.Color('#a8844f'), LIME = new THREE.Color('#d8e62a'), SILVER = new THREE.Color('#d9dde0'), DARK = new THREE.Color('#2a2622');
+  const coatColor = (out, x, y, z) => {
+    out.copy(TANC).multiplyScalar(0.9 + 0.15 * vnoise(x * 50, y * 50, z * 50));
+    for (const c of [0.075, -0.125]) {
+      const dz = Math.abs(z - c);
+      if (dz < 0.006) out.copy(SILVER); else if (dz < 0.016) out.copy(LIME);
+    }
+    if (z > 0.175 || z < -0.22) out.copy(DARK); // hems
+    if (unmapY(y) < 0.35) out.copy(DARK);      // belly straps
+  };
+  const geo = buildPart(torso, 0.004, coatColor, null, coatField);
+  const m = new THREE.SkinnedMesh(geo, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.7, sheen: 0.4, sheenColor: new THREE.Color('#fff2cc'), side: THREE.DoubleSide }));
+  m.bind(skeleton, new THREE.Matrix4());
+  m.castShadow = true; m.frustumCulled = false;
+  dog.add(m);
+  outfitParts.push(m);
+
+  // --- helmet (rigid, on the head bone; positions in the original, un-squashed coordinates) ---
+  const black = new THREE.MeshPhysicalMaterial({ color: '#151515', roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const dome = rigid('head', [0, 0.738, 0.30], new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), black);
+  dome.scale.set(0.088, 0.075, 0.098);
+  dome.rotation.x = -0.12;
+  const brim = rigid('head', [0, 0.736, 0.27], new THREE.CylinderGeometry(1, 1, 1, 64), black);
+  brim.scale.set(0.112, 0.007, 0.155);
+  brim.rotation.x = -0.16; // slopes down at the back like a real fire helmet
+  const comb = rigid('head', [0, 0.806, 0.292], new THREE.BoxGeometry(0.014, 0.02, 0.16), black);
+  comb.rotation.x = -0.12;
+  // front shield with an "L"
+  const c = document.createElement('canvas'); c.width = 256; c.height = 300;
+  const g = c.getContext('2d');
+  const shieldPath = () => { g.beginPath(); g.moveTo(128, 6); g.bezierCurveTo(200, 20, 250, 30, 250, 60); g.lineTo(240, 170);
+    g.bezierCurveTo(225, 240, 170, 280, 128, 294); g.bezierCurveTo(86, 280, 31, 240, 16, 170); g.lineTo(6, 60); g.bezierCurveTo(6, 30, 56, 20, 128, 6); g.closePath(); };
+  shieldPath(); g.fillStyle = '#d6a93a'; g.fill();
+  g.save(); g.translate(128, 150); g.scale(0.84, 0.84); g.translate(-128, -150); shieldPath(); g.fillStyle = '#1f4fa3'; g.fill(); g.restore();
+  g.fillStyle = '#ffffff'; g.font = 'bold 170px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('L', 128, 160);
+  g.strokeStyle = '#f2cf6b'; g.lineWidth = 6; g.strokeText('L', 128, 160);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const shield = rigid('head', [0, 0.775, 0.398], new THREE.PlaneGeometry(0.07, 0.082), new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, alphaTest: 0.5, roughness: 0.35, metalness: 0.2, clearcoat: 0.6, side: THREE.DoubleSide }));
+  shield.rotation.x = -0.3;
+  outfitParts.push(dome, brim, comb, shield);
+}
+let outfitOn = false;
+function setOutfit(on) {
+  outfitOn = on;
+  outfitParts.forEach((p) => { p.visible = on; });
+  bandanaMesh.visible = !on;
+  $('#bOutfit').classList.toggle('on', on);
+}
 
 const glossy = (c, r = 0.25) => new THREE.MeshPhysicalMaterial({ color: c, roughness: r, clearcoat: 1, clearcoatRoughness: 0.05 });
 const sph = (r) => new THREE.SphereGeometry(r, 32, 24);
@@ -705,6 +777,8 @@ $('#bStand').onclick = () => setState('stand');
 $('#bWalk').onclick = () => setState('walk');
 $('#bSit').onclick = () => setState('sit');
 $('#bBark').onclick = bark;
+$('#bOutfit').onclick = () => setOutfit(!outfitOn);
+setOutfit(true);
 $('#spin').onchange = (e) => { controls.autoRotate = e.target.checked; };
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -747,7 +821,7 @@ $('#loading').remove();
 
 // hook for automated screenshots
 window.__pup = {
-  setState, bark, controls, camera, renderer, scene, W,
+  setState, bark, setOutfit, controls, camera, renderer, scene, W,
   step(t, dt = 1 / 30) { simT = t; animate(t, dt); controls.update(); renderer.render(scene, camera); },
   freeze() { renderer.setAnimationLoop(null); },
 };
