@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Puppy</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif;
+    background: linear-gradient(#bfe3fb 0%, #e8f5ff 55%, #cfe9c2 56%, #b4d99f 100%); }
+  [hidden] { display: none !important; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; cursor: grab; touch-action: none; }
+  #stage canvas:active { cursor: grabbing; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 18px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  button { font: 700 22px/1 inherit; font-family: inherit; padding: 14px 22px; border: 0; border-radius: 18px; background: #fff; color: #234;
+    box-shadow: 0 4px 0 #9bb3c7, 0 6px 16px rgba(0,0,0,.15); cursor: pointer; }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #9bb3c7; }
+  button.on { background: #ffd84d; box-shadow: 0 4px 0 #c9a21d, 0 6px 16px rgba(0,0,0,.15); }
+  label.spin { align-self: center; background: rgba(255,255,255,.85); padding: 10px 14px; border-radius: 14px; font-weight: 600; color: #234; }
+  #hint { position: fixed; top: 12px; left: 0; right: 0; text-align: center; color: #234; font-weight: 600; pointer-events: none; }
+  #hint span { background: rgba(255,255,255,.75); padding: 6px 14px; border-radius: 12px; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 700; color: #234; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="loading">Building the puppy… 🐶</div>
+<div id="hint"><span>Drag to spin him · scroll to zoom · click him to bark</span></div>
+<div id="ui">
+  <button id="bStand" class="on">🧍 Stand</button>
+  <button id="bWalk">🚶 Walk</button>
+  <button id="bSit">🪑 Sit</button>
+  <button id="bBark">🔊 Bark</button>
+  <label class="spin"><input id="spin" type="checkbox" checked> Turn by himself</label>
+</div>
+<script>
+// Let the "Building…" message paint before the (about 1 second) build starts.
+requestAnimationFrame(() => setTimeout(() => {
+/*APP*/
+}, 30));
+</script>
+</body>
+</html>
