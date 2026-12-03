@@ -17,6 +17,8 @@
   button:active { transform: translateY(3px); box-shadow: 0 1px 0 #9bb3c7; }
   button.on { background: #ffd84d; box-shadow: 0 4px 0 #c9a21d, 0 6px 16px rgba(0,0,0,.15); }
   label.spin { align-self: center; background: rgba(255,255,255,.85); padding: 10px 14px; border-radius: 14px; font-weight: 600; color: #234; }
+  #outfits { position: fixed; top: 52px; left: 0; right: 0; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  #outfits button { font-size: 18px; padding: 10px 16px; }
   #hint { position: fixed; top: 12px; left: 0; right: 0; text-align: center; color: #234; font-weight: 600; pointer-events: none; }
   #hint span { background: rgba(255,255,255,.75); padding: 6px 14px; border-radius: 12px; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 700; color: #234; }
@@ -26,12 +28,12 @@
 <div id="stage"></div>
 <div id="loading">Building the puppy… 🐶</div>
 <div id="hint"><span>Drag to spin him · scroll to zoom · click him to bark</span></div>
+<div id="outfits"><button data-outfit="none" class="on">🐶 No clothes</button><button data-outfit="fire">🚒 Firefighter</button><button data-outfit="build">🚧 Builder</button><button data-outfit="police">🚓 Police</button></div>
 <div id="ui">
   <button id="bStand" class="on">🧍 Stand</button>
   <button id="bWalk">🚶 Walk</button>
   <button id="bSit">🪑 Sit</button>
   <button id="bBark">🔊 Bark</button>
-  <button id="bOutfit">🧑‍🚒 Firefighter gear</button>
   <label class="spin"><input id="spin" type="checkbox" checked> Turn by himself</label>
 </div>
 <script>

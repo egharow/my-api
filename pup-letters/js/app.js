@@ -69,7 +69,8 @@
         `<main class="hub">
           <div class="toprow"><button class="btn go play" id="play">▶ Play!</button>
             <button class="btn big namebtn" id="name">✏️ ${esc(NAME())}</button>
-            <button class="btn big" id="book">📒 ${D.stickers.length}</button></div>
+            <button class="btn big" id="book">📒 ${D.stickers.length}</button>
+            ${window.RealPup && RealPup.supported() ? '<button class="btn big mypupbtn" id="mypup">🐶 My Pup</button>' : ''}</div>
           <div class="pups">${Object.keys(P).map(k => `<button class="pupcard" data-k="${k}" style="--c:${P[k].color}"><span class="pupimg">${Pups.img(k)}<em>${P[k].emoji}</em></span><b>${P[k].name}</b><small>${P[k].job}</small></button>`).join('')}</div>
           <div class="map">${Letters.ORDER.slice().sort().map(L => `<button class="mapl ${pool.includes(L) ? '' : 'locked'}" data-l="${L}">${L}<i>${'★'.repeat(stars(L))}${'☆'.repeat(3 - stars(L))}</i></button>`).join('')}</div>
           <div class="shelf">${BADGES.map(b => `<span class="badge ${D.badges.includes(b.id) ? 'on' : ''}">${b.icon}<small>${b.label}</small></span>`).join('')}</div></main>`;
@@ -79,6 +80,7 @@
       $('play').onclick = () => session(playPlan());
       $('name').onclick = () => session(nameLetters().map((L, i) => ({ act: 'trace', L, lower: i > 0 })));
       $('book').onclick = stickerBook;
+      if ($('mypup')) $('mypup').onclick = myPup;
       $app.querySelectorAll('.pupcard').forEach(c => {
         const p = P[c.dataset.k];
         c.onclick = () => { if (c.classList.contains('go')) return; c.classList.add('go'); Sfx.woof(); Voice.say(`${p.name}, let's go!`);
@@ -89,6 +91,46 @@
       if (greet) Voice.say(`Hi ${SAY()}! The pups need your help! Press the green Play button!`);
     });
   }
+  // ---------- My Pup: the 3D puppy, with outfits Lavi can switch ----------
+  const OUTFIT_UI = [['none', '🐶', 'No clothes', 'Just my pup!'], ['fire', '🚒', 'Firefighter', 'Firefighter pup!'],
+    ['build', '🚧', 'Builder', 'Builder pup!'], ['police', '🚓', 'Police', 'Police pup!']];
+  function myPup() {
+    go(() => {
+      $app.innerHTML = header(`<button class="btn small" id="home">🏠</button><b class="hi">My Pup</b>`) +
+        `<main class="mypup"><div id="pupstage" class="pupstage"><div class="puploading">Getting your pup ready… 🐾</div></div>
+          <div class="outfitbar">${OUTFIT_UI.map(([id, ic, label]) => `<button class="btn outfit ${D.settings.pupOutfit === id ? 'on' : ''}" data-o="${id}">${ic}<small>${label}</small></button>`).join('')}</div>
+          <div class="pupacts"><button class="btn big on" data-s="stand">🧍</button><button class="btn big" data-s="walk">🚶</button><button class="btn big" data-s="sit">🪑</button><button class="btn big go" id="woof">🔊 Woof!</button></div></main>`;
+      const $ = id => document.getElementById(id);
+      $('home').onclick = () => hub();
+      const my = token;
+      let pup = null;
+      cleanup = () => { if (pup) pup.unmount(); };
+      // let the "Getting ready" message paint before the (1-2 second) first build
+      setTimeout(() => {
+        if (my !== token) return;
+        try { pup = RealPup.get(); } catch (e) { $('pupstage').innerHTML = '<p class="puploading">Sorry, this computer can\'t show the 3D pup.</p>'; return; }
+        if (my !== token) return;
+        $('pupstage').innerHTML = '';
+        pup.setName(NAME());
+        pup.setOutfit(D.settings.pupOutfit || 'none');
+        pup.setState('stand');
+        pup.onStateChange(s => $app.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === s)));
+        pup.mount($('pupstage'));
+        Voice.say(`This is your pup, ${SAY()}! Tap him to hear him bark!`);
+      }, 60);
+      $app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
+        if (!pup) return;
+        const o = OUTFIT_UI.find(x => x[0] === b.dataset.o);
+        Sfx.tap();
+        pup.setOutfit(o[0]); D.settings.pupOutfit = o[0]; Store.save();
+        $app.querySelectorAll('[data-o]').forEach(x => x.classList.toggle('on', x === b));
+        Voice.say(o[3]);
+      });
+      $app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { if (pup) pup.setState(b.dataset.s); });
+      $('woof').onclick = () => { if (pup) pup.bark(); };
+    });
+  }
+
   function playPlan() {
     const pick = a => a[Math.floor(Math.random() * a.length)];
     return ['meet', 'trace', 'pop', 'sound', 'trace', pick(['memory', 'keyboard']), 'spell'];

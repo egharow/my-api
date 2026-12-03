@@ -159,3 +159,16 @@ canvas.p3dc{width:104px;height:104px;display:block;background:none!important;bor
 .pupface.oops:has(.p3dc){animation:none}
 .pupcard.go .pupimg:has(.p3dc){animation:jumponly 1s ease-out}
 .pupparade span:has(.p3dc){animation:hop .9s infinite}
+
+/* ---------- v0.8 My Pup (3D puppy) ---------- */
+.mypupbtn{background:#d9f2ff}
+.mypup{display:flex;flex-direction:column;height:calc(100vh - 70px);padding:0}
+.pupstage{flex:1;min-height:300px;position:relative;background:linear-gradient(#bfe3fb 0%,#e8f5ff 55%,#cfe9c2 56%,#b4d99f 100%);overflow:hidden}
+.pupstage canvas{cursor:grab;background:none!important;border-radius:0!important;box-shadow:none!important}.pupstage canvas:active{cursor:grabbing}
+.puploading{position:absolute;inset:0;display:grid;place-items:center;font-size:28px;font-weight:bold;color:#234}
+.outfitbar,.pupacts{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;padding:10px}
+.outfitbar{background:#fff8e1}
+.btn.outfit{font-size:40px;display:flex;flex-direction:column;align-items:center;min-width:120px}
+.btn.outfit small{font-size:16px}
+.btn.outfit.on,.pupacts .btn.on{outline:5px solid #f9a825;background:#fff3c4}
+.pupacts .btn.big{font-size:34px;min-width:90px}

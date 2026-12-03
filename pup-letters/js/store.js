@@ -8,7 +8,7 @@ const Store = (() => {
     log: [],                  // {ts, activity, item, result}
     days: {},                 // 'YYYY-MM-DD' -> ms played
     treats: 0, badges: [], stickers: [], customWords: [],
-    settings: { voiceName: '', rate: 0.85, pitch: 1.1, muted: false, limitMin: 20, hoverTrace: true },
+    settings: { voiceName: '', rate: 0.85, pitch: 1.1, muted: false, limitMin: 20, hoverTrace: true, pupOutfit: 'none' },
   });
   let d;
   function load() {
