@@ -172,3 +172,14 @@ canvas.p3dc{width:104px;height:104px;display:block;background:none!important;bor
 .btn.outfit small{font-size:16px}
 .btn.outfit.on,.pupacts .btn.on{outline:5px solid #f9a825;background:#fff3c4}
 .pupacts .btn.big{font-size:34px;min-width:90px}
+
+/* ---------- v0.9 pup badges ---------- */
+.badgelist{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
+.bthumb{position:relative;display:inline-flex;flex-direction:column;align-items:center;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/16px 16px;border-radius:12px;padding:6px}
+.bthumb img{width:72px;height:72px;object-fit:contain}.bthumb b{font-size:14px}
+.bthumb .btn{position:absolute;top:-8px;right:-8px;padding:2px 8px;font-size:12px}
+.badgemap td,.badgemap th{padding:4px 10px;text-align:left}
+.badged{max-width:820px}.badgerow{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.badged #bsrc{max-width:520px;cursor:crosshair;border-radius:8px;box-shadow:none;touch-action:none}
+.badged #bprev{border-radius:12px;box-shadow:none;background:repeating-conic-gradient(#e6e6e6 0 25%,#fff 0 50%) 0 0/20px 20px}
+.badgeopts{display:flex;flex-direction:column;gap:10px}

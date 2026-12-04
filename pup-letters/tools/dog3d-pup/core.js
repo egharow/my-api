@@ -640,6 +640,7 @@ function build() {
       comb.rotation.x = -0.12;
       const shield = rigid('head', [0, 0.775, 0.398], new THREE.PlaneGeometry(0.07, 0.082), new THREE.MeshPhysicalMaterial({ map: texOf(shieldBadge('L')), transparent: true, alphaTest: 0.5, roughness: 0.35, metalness: 0.2, clearcoat: 0.6, side: THREE.DoubleSide }), parts);
       shield.rotation.x = -0.3;
+      makeSlots('fire', parts, [shield], [0, 0.775, 0.398], -0.3, 0.068, [], 0.095, 0.018);
       for (const s of [1, -1]) parts.push(sideDecal(nameTexture('fire', '#2a2220', '#f2d15b'), 0.1, 0.45, 0.02, 0.085, 0.032, s, 0.018));
       return parts;
     },
@@ -676,6 +677,7 @@ function build() {
       }
       const badge = rigid('head', [0, 0.775, 0.395], new THREE.CircleGeometry(0.026, 40), new THREE.MeshPhysicalMaterial({ map: texOf(hammerBadge()), roughness: 0.4, clearcoat: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }), parts);
       badge.rotation.x = -0.45;
+      makeSlots('build', parts, [badge], [0, 0.775, 0.396], -0.45, 0.054, [], 0.06, 0.016);
       for (const s of [1, -1]) parts.push(sideDecal(nameTexture('build', '#2b2b2b', '#ffd21a'), 0.1, 0.45, -0.05, 0.085, 0.032, s, 0.016));
       return parts;
     },
@@ -700,11 +702,44 @@ function build() {
       visor.scale.set(0.075, 0.005, 0.055); visor.rotation.x = 0.32;
       const badge = rigid('head', [0, 0.792, 0.404], new THREE.PlaneGeometry(0.045, 0.045), new THREE.MeshPhysicalMaterial({ map: texOf(starBadge('L')), transparent: true, alphaTest: 0.4, roughness: 0.3, metalness: 0.4, clearcoat: 0.6 }), parts);
       badge.rotation.x = -0.12;
-      for (const s of [1, -1]) parts.push(sideDecal(texOf(starBadge('L')), 0.1, 0.46, 0.07, 0.05, 0.05, s, 0.017));
+      const stars = [1, -1].map((s) => sideDecal(texOf(starBadge('L')), 0.1, 0.46, 0.07, 0.05, 0.05, s, 0.017));
+      parts.push(...stars);
+      makeSlots('police', parts, [badge], [0, 0.792, 0.405], -0.12, 0.05, stars, 0.07, 0.017);
       for (const s of [1, -1]) parts.push(sideDecal(nameTexture('police', '#e8edf6', '#1c2b55'), 0.1, 0.43, -0.09, 0.08, 0.03, s, 0.017));
       return parts;
     },
   };
+  // ---------- custom badge slots: a hat badge and a badge on both sides of each outfit ----------
+  const slots = {}, wanted = {};
+  const customMat = () => new THREE.MeshPhysicalMaterial({ transparent: true, alphaTest: 0.35, roughness: 0.4, clearcoat: 0.5,
+    side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, visible: false });
+  function customTex(img) { // fit any picture into a square, keeping its shape
+    const [c, g] = canvas(256, 256);
+    const k = Math.min(256 / img.width, 256 / img.height), w = img.width * k, h = img.height * k;
+    g.drawImage(img, (256 - w) / 2, (256 - h) / 2, w, h);
+    return texOf(c);
+  }
+  function makeSlots(o, parts, hatDef, hatPos, hatRotX, hatSize, sideDef, sideZ, outer) {
+    const hat = rigid('head', hatPos, new THREE.PlaneGeometry(hatSize, hatSize), customMat(), parts);
+    hat.rotation.x = hatRotX;
+    const side = [1, -1].map((s) => { const m = sideDecal(null, 0.1, 0.46, sideZ, 0.065, 0.065, s, outer); m.material = customMat(); parts.push(m); return m; });
+    slots[o] = { hat: { def: hatDef, custom: [hat] }, side: { def: sideDef, custom: side } };
+    applyBadges(o);
+  }
+  function applyBadges(o) {
+    const sl = slots[o]; if (!sl) return;
+    for (const spot of ['hat', 'side']) {
+      const img = (wanted[o] || {})[spot] || null;
+      const old = sl[spot].custom[0].material.map;
+      const tex = img ? customTex(img) : null;
+      sl[spot].def.forEach((m) => { m.material.visible = !img; });
+      sl[spot].custom.forEach((m) => { m.material.map = tex; m.material.visible = !!img; m.material.needsUpdate = true; });
+      if (old) old.dispose();
+    }
+  }
+  // img: a loaded <img> or canvas, or null for the outfit's own badge
+  function setBadge(o, spot, img) { (wanted[o] = wanted[o] || {})[spot] = img || null; applyBadges(o); }
+
   const built = {};
   let current = 'none';
   function setOutfit(id) {
@@ -938,7 +973,7 @@ function build() {
       renderer.domElement.remove();
       container = null;
     },
-    setState, bark, setOutfit, setName,
+    setState, bark, setOutfit, setName, setBadge,
     outfit: () => current,
     setAutoRotate(on) { spinWanted = on; controls.autoRotate = on; },
     onStateChange(fn) { onState = fn; },

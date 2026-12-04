@@ -113,6 +113,7 @@
         $('pupstage').innerHTML = '';
         pup.setName(NAME());
         pup.setOutfit(D.settings.pupOutfit || 'none');
+        Badges.applyTo(pup);
         pup.setState('stand');
         pup.onStateChange(s => $app.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === s)));
         pup.mount($('pupstage'));
@@ -258,6 +259,11 @@
         <p class="small">Want the real Paw Patrol pups? Click a pup and pick a picture saved on this laptop. Pictures stay on this laptop (home use only).</p>
         <div class="picrow">${Pups.keys.map(k => `<div class="pupslot"><label title="Choose a picture"><span class="pupimg">${Pups.img(k)}</span><input type="file" accept="image/*" data-k="${k}" hidden></label>
           <b>${Games.PUPS[k].name}</b><button class="btn small" data-make3d="${k}">🧊 Make 3D</button><button class="btn small" data-clear="${k}">Use drawing</button></div>`).join('')}</div>
+        <h3>Pup badges</h3>
+        <p class="small">Load a picture of a badge you drew (photo, scan or saved image). Drag a box around the badge, then choose where each outfit wears it. Lavi sees them in 🐶 My Pup.</p>
+        <p><label class="btn small">🖼 Load picture<input id="bfile" type="file" accept="image/*" hidden></label></p>
+        <div id="badgelist" class="badgelist"></div>
+        <table id="badgemap" class="badgemap"></table>
         <p><button class="btn small" id="exp">⬇ Backup progress</button> <label class="btn small">⬆ Restore backup<input id="imp" type="file" accept=".json" hidden></label>
            <button class="btn small warn" id="reset">Reset all progress</button></p>
         <p class="small">Voice: uses the browser's built-in voices. For the nicest free voice, open this in Microsoft Edge (Natural voices). Recorded/neural voice files are planned (see README).</p></main>`;
@@ -300,6 +306,23 @@
         if (url && Pups.set3d(k, url)) b.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(k);
       });
       $app.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { Pups.setPic(b.dataset.clear, null); b.closest('.pupslot').querySelector('.pupimg').innerHTML = Pups.img(b.dataset.clear); });
+      // ---------- pup badges ----------
+      const OUTF = [['fire', '🚒 Firefighter'], ['build', '🚧 Builder'], ['police', '🚓 Police']], SPOTS = [['hat', 'Hat'], ['side', 'Both sides']];
+      const drawBadges = () => {
+        const L = Badges.list(), M = Badges.map();
+        $('badgelist').innerHTML = L.length ? L.map((b, i) => `<span class="bthumb"><img src="${b.url}" alt=""><b>${i + 1}</b><button class="btn small warn" data-bdel="${b.id}" title="Delete">✕</button></span>`).join('')
+          : '<p class="small">No badges yet.</p>';
+        $('badgemap').innerHTML = `<tr><th></th>${SPOTS.map(s => `<th>${s[1]}</th>`).join('')}</tr>` + OUTF.map(([o, label]) => `<tr><td><b>${label}</b></td>${SPOTS.map(([s]) =>
+          `<td><select data-bo="${o}" data-bs="${s}"><option value="">Its own badge</option>${L.map((b, i) => `<option value="${b.id}" ${(M[o] || {})[s] === b.id ? 'selected' : ''}>Badge ${i + 1}</option>`).join('')}</select></td>`).join('')}</tr>`).join('');
+        $app.querySelectorAll('[data-bdel]').forEach(x => x.onclick = () => { if (confirm('Delete this badge?')) { Badges.remove(x.dataset.bdel); drawBadges(); } });
+        $app.querySelectorAll('[data-bo]').forEach(x => x.onchange = () => Badges.assign(x.dataset.bo, x.dataset.bs, x.value));
+      };
+      $('bfile').onchange = async () => {
+        const f = $('bfile').files[0]; $('bfile').value = ''; if (!f) return;
+        const url = await Badges.editor(f);
+        if (url && Badges.add(url)) drawBadges();
+      };
+      drawBadges();
       $('reset').onclick = () => { if (confirm('Erase all progress? This cannot be undone.')) { Store.reset(); location.reload(); } };
     });
   }
