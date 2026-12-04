@@ -754,6 +754,8 @@ function build() {
     if (nameTex.police) nameTexture('police', '#e8edf6', '#1c2b55');
   }
   let onState = () => {};
+  // game-buddy view + reactions
+  let view = 'stage', spinT = -1, oopsT = -1, talkFn = null, talkPh = 0;
   // =====================================================================
   // 8. Animation
   // =====================================================================
@@ -866,6 +868,16 @@ function build() {
       add(P, 'earL', -0.2 * b, 0, 0.15 * b); add(P, 'earR', -0.2 * b, 0, -0.15 * b);
       if (barkT > 0.7) barkT = -1;
     }
+    // head tilt "hmm?" when an answer was wrong
+    if (oopsT >= 0) {
+      oopsT += dt;
+      const k = Math.sin(Math.min(1, oopsT / 1.2) * Math.PI);
+      add(P, 'head', 0.12 * k, 0, 0.45 * k); add(P, 'neck', 0.05 * k, 0, 0.1 * k);
+      add(P, 'earL', 0.25 * k, 0, 0.1 * k); add(P, 'earR', 0.25 * k, 0, -0.1 * k);
+      if (oopsT > 1.2) oopsT = -1;
+    }
+    // mouth moves while the game voice is talking
+    if (barkT < 0 && talkFn && talkFn()) { talkPh += dt * 13; jaw += 0.1 * (0.5 + 0.5 * Math.sin(talkPh)); }
     add(P, 'jaw', jaw, 0, 0);
   
     for (const n of POSE_BONES) {
@@ -891,6 +903,16 @@ function build() {
       minY = Math.min(minY, tmpV.y);
     }
     bones.root.position.y = -minY;
+    // happy: jump and spin all the way round
+    let spin = 0;
+    if (spinT >= 0) {
+      spinT += dt;
+      const u = Math.min(1, spinT / 0.9);
+      bones.root.position.y += 0.13 * Math.sin(u * Math.PI);
+      spin = Math.PI * 2 * (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+      if (u >= 1) spinT = -1;
+    }
+    dog.rotation.y = (view === 'buddy' ? 0.55 + 0.3 * Math.sin(t * 0.45) : 0) + spin;
   }
   
   // =====================================================================
@@ -931,7 +953,7 @@ function build() {
     const bb = new THREE.Box3();
     for (const n of ['chest', 'spine', 'pelvis', 'head', 'neck']) { bones[n].getWorldPosition(tmpV); bb.expandByPoint(tmpV); }
     bb.expandByScalar(0.11);
-    if (ray.ray.intersectsBox(bb)) bark();
+    if (ray.ray.intersectsBox(bb)) { if (view === 'buddy') { spinT = 0; bark(); } else bark(); }
   });
 
   function resize() {
@@ -960,6 +982,7 @@ function build() {
 
   return {
     mount(el) {
+      if (ro) ro.disconnect();
       container = el;
       el.appendChild(renderer.domElement);
       ro = new ResizeObserver(resize); ro.observe(el);
@@ -974,6 +997,20 @@ function build() {
       container = null;
     },
     setState, bark, setOutfit, setName, setBadge,
+    // 'buddy': small fixed view for games (no dragging, he turns a little by himself); 'stage': full view
+    setView(v) {
+      view = v;
+      if (v === 'buddy') {
+        controls.enabled = false; controls.autoRotate = false;
+        controls.target.set(0, 0.42, 0); camera.position.set(0, 0.56, 1.55);
+      } else {
+        controls.enabled = true; controls.autoRotate = spinWanted;
+        controls.target.set(0, 0.34, 0.0); camera.position.set(1.12, 0.66, 1.48);
+      }
+      camera.lookAt(controls.target);
+    },
+    react(kind) { if (kind === 'happy') spinT = 0; else if (kind === 'oops') oopsT = 0; },
+    talkingWhen(fn) { talkFn = fn; },
     outfit: () => current,
     setAutoRotate(on) { spinWanted = on; controls.autoRotate = on; },
     onStateChange(fn) { onState = fn; },

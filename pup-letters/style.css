@@ -183,3 +183,7 @@ canvas.p3dc{width:104px;height:104px;display:block;background:none!important;bor
 .badged #bsrc{max-width:520px;cursor:crosshair;border-radius:8px;box-shadow:none;touch-action:none}
 .badged #bprev{border-radius:12px;box-shadow:none;background:repeating-conic-gradient(#e6e6e6 0 25%,#fff 0 50%) 0 0/20px 20px}
 .badgeopts{display:flex;flex-direction:column;gap:10px}
+
+/* ---------- v1.0 3D pup as game buddy ---------- */
+.pupface.p3buddy{width:220px!important;height:220px!important;background:transparent!important;animation:none!important;filter:none!important;border-radius:0;margin:-30px 0 -20px -20px}
+.pupface.p3buddy canvas{background:none!important;border-radius:0!important;box-shadow:none!important;cursor:pointer}

@@ -25,7 +25,26 @@
 
   // ---------- navigation: every screen change bumps the token so stale timers/callbacks are ignored ----------
   let token = 0, cleanup = () => {};
-  function go(fn) { token++; try { cleanup(); } catch (e) {} cleanup = () => {}; idle.stop(); Voice.stop(); document.querySelectorAll('.modal').forEach(m => m.remove()); fn(); }
+  function go(fn) { token++; try { cleanup(); } catch (e) {} cleanup = () => {}; unmountBuddy(); idle.stop(); Voice.stop(); document.querySelectorAll('.modal').forEach(m => m.remove()); fn(); }
+
+  // ---------- the 3D pup as the game buddy (wears the outfit and badges chosen in My Pup) ----------
+  let buddyPup = null;
+  const use3dBuddy = () => D.settings.buddy3d && window.RealPup && RealPup.supported();
+  function getBuddy() {
+    if (!use3dBuddy()) return null;
+    try { return buddyPup || (buddyPup = RealPup.get()); } catch (e) { D.settings.buddy3d = false; return null; }
+  }
+  function dressBuddy() {
+    const p = getBuddy(); if (!p) return;
+    p.setName(NAME()); p.setOutfit(D.settings.pupOutfit || 'none'); Badges.applyTo(p);
+    p.talkingWhen(() => document.body.classList.contains('talking'));
+  }
+  function mountBuddy() {
+    const face = document.querySelector('#act .pupface'), p = face && getBuddy(); if (!p) return;
+    face.innerHTML = ''; face.classList.add('p3buddy');
+    p.setView('buddy'); p.setState('stand'); p.mount(face);
+  }
+  function unmountBuddy() { if (buddyPup) buddyPup.unmount(); }
 
   // ---------- idle re-prompt: repeat the instruction if nothing happens for a while ----------
   const idle = (() => {
@@ -89,6 +108,8 @@
       });
       $app.querySelectorAll('.mapl').forEach(b => b.onclick = () => session([{ act: 'meet', L: b.dataset.l }, { act: 'trace', L: b.dataset.l }, { act: 'sound', L: b.dataset.l }]));
       if (greet) Voice.say(`Hi ${SAY()}! The pups need your help! Press the green Play button!`);
+      // build the 3D pup ahead of time so the games start smoothly
+      const my = token; setTimeout(() => { if (my === token) getBuddy(); }, 1500);
     });
   }
   // ---------- My Pup: the 3D puppy, with outfits Lavi can switch ----------
@@ -114,6 +135,7 @@
         pup.setName(NAME());
         pup.setOutfit(D.settings.pupOutfit || 'none');
         Badges.applyTo(pup);
+        pup.setView('stage');
         pup.setState('stand');
         pup.onStateChange(s => $app.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === s)));
         pup.mount($('pupstage'));
@@ -141,6 +163,7 @@
   function session(plan) {
     go(() => {
       const my = token; let i = 0, earned = 0, last = null;
+      dressBuddy();
       const next = () => {
         if (my !== token) return;
         if (overLimit()) return nap();
@@ -161,6 +184,7 @@
           try { cleanup(); } catch (e) {} cleanup = () => {};
           next();
         }, { lower });
+        mountBuddy();
         idle.start(el);
       };
       next();
@@ -244,6 +268,7 @@
           <label>Daily time limit (min, 0 = none) <input id="lim" type="number" min="0" max="120" value="${D.settings.limitMin}"></label>
           <label><input id="hv" type="checkbox" ${D.settings.hoverTrace ? 'checked' : ''}> Easy tracing (trackpad/mouse: no need to hold the button)</label>
           <label><input id="m" type="checkbox" ${D.settings.muted ? 'checked' : ''}> Mute voice</label>
+          <label><input id="b3" type="checkbox" ${D.settings.buddy3d ? 'checked' : ''}> 3D pup as the game buddy (turn off if games feel slow)</label>
           <label class="wide">Extra spelling words (comma separated) <input id="cw" value="${esc((D.customWords || []).join(', '))}" placeholder="MAX, NANA, PAW"></label>
         </div>
         <p><button class="btn" id="test">🔊 Test voice</button> <button class="btn go" id="save">Save</button></p>
@@ -271,7 +296,7 @@
       $('home').onclick = () => hub();
       const apply = () => {
         D.profile.name = $('n').value.trim() || D.profile.name; D.profile.say = $('s').value.trim() || D.profile.name;
-        Object.assign(D.settings, { voiceName: $('v').value, rate: +$('r').value, muted: $('m').checked, hoverTrace: $('hv').checked, limitMin: Math.max(0, +$('lim').value || 0) });
+        Object.assign(D.settings, { voiceName: $('v').value, rate: +$('r').value, muted: $('m').checked, hoverTrace: $('hv').checked, buddy3d: $('b3').checked, limitMin: Math.max(0, +$('lim').value || 0) });
         D.customWords = $('cw').value.toUpperCase().split(/[,\s]+/).map(w => w.replace(/[^A-Z]/g, '')).filter(w => w.length >= 2 && w.length <= 8);
         Store.save();
       };
@@ -338,10 +363,12 @@
   });
   // The pup next to the instructions reacts: jump + spin when right, head tilt when wrong; clicking it makes it bark.
   const buddy = () => document.querySelector('#act .pupface');
-  const react = cls => { const b = buddy(); if (!b) return; b.classList.remove('happy', 'oops'); void b.offsetWidth; b.classList.add(cls); setTimeout(() => b.classList.remove(cls), 1000); };
+  const react = cls => { const b = buddy(); if (!b) return;
+    if (b.classList.contains('p3buddy')) { if (buddyPup) buddyPup.react(cls); return; }
+    b.classList.remove('happy', 'oops'); void b.offsetWidth; b.classList.add(cls); setTimeout(() => b.classList.remove(cls), 1000); };
   document.addEventListener('pup-happy', () => react('happy'));
   document.addEventListener('pup-oops', () => react('oops'));
-  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#act .pupface'); if (b) { Sfx.woof(); react('happy'); } });
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#act .pupface'); if (b && !b.classList.contains('p3buddy')) { Sfx.woof(); react('happy'); } });
 
   // Chrome loads voices asynchronously; touch the list early.
   if (window.speechSynthesis) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }
