@@ -427,3 +427,11 @@ def test_the_list_remembers_why_each_waiting_picture_waits(app, home, conn, monk
 def test_the_status_check_itself_is_honest_without_windows():
     info = ocr.engine_info()
     assert info["ready"] is False and info["hebrew"] is False and info["language"] is None and info["why"]
+
+
+def test_the_status_line_shows_what_windows_says_about_hebrew(app, home, monkeypatch):
+    detail = "Windows offers text recognition for: en-US. Asking for Hebrew: he: not available; he-IL: not available."
+    monkeypatch.setattr(ocr, "engine_info", lambda: {"ready": True, "hebrew": False, "language": "en-US", "why": "", "detail": detail})
+    assert detail in text(get(app, "/screens"))
+    monkeypatch.setattr(ocr, "engine_info", lambda: {"ready": True, "hebrew": True, "language": "he", "why": "", "detail": ""})
+    assert "Windows offers text recognition" not in text(get(app, "/screens"))

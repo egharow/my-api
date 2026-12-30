@@ -56,6 +56,25 @@ def _pick_engine():
     return engine, used
 
 
+def _probe() -> str:
+    """What Windows says about Hebrew recognition: the languages it offers and what happens when Hebrew is asked for, error text included."""
+    from winrt.windows.globalization import Language
+    from winrt.windows.media.ocr import OcrEngine
+    try:
+        offered = ", ".join(sorted(str(l.language_tag) for l in OcrEngine.available_recognizer_languages)) or "none"
+    except Exception as exc:
+        offered = f"unknown ({type(exc).__name__}: {exc})"
+    checks = []
+    for tag in ("he", "he-IL"):
+        try:
+            supported = OcrEngine.is_language_supported(Language(tag))
+            started = OcrEngine.try_create_from_language(Language(tag)) is not None
+            checks.append(f"{tag}: " + ("works" if started else ("listed but would not start" if supported else "not available")))
+        except Exception as exc:
+            checks.append(f"{tag}: error {type(exc).__name__}: {exc}")
+    return f"Windows offers text recognition for: {offered}. Asking for Hebrew: " + "; ".join(checks) + "."
+
+
 def engine_info() -> dict:
     """What text recognition would do right now, without reading a picture: ready, whether it reads Hebrew, in which language, and why not."""
     ok, why = status()
@@ -65,7 +84,14 @@ def engine_info() -> dict:
         _engine, used = _pick_engine()
     except Exception as exc:
         return {"ready": False, "hebrew": False, "language": None, "why": f"Windows has no text recognition language installed ({exc})."}
-    return {"ready": True, "hebrew": used in ("he", "he-IL"), "language": used, "why": ""}
+    hebrew = used in ("he", "he-IL")
+    detail = ""
+    if not hebrew:
+        try:
+            detail = _probe()
+        except Exception as exc:
+            detail = f"Could not ask Windows about Hebrew ({type(exc).__name__}: {exc})."
+    return {"ready": True, "hebrew": hebrew, "language": used, "why": "", "detail": detail}
 
 
 async def _read(path: str) -> tuple[list[dict], str]:

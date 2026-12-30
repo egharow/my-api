@@ -45,7 +45,8 @@ def _status_line() -> str:
         return '<p class="chip good"><b>✔</b> Text recognition is on, reading Hebrew.</p>'
     if info["ready"]:
         return (f'<p class="banner"><b>⚠ Text recognition is on, but only in {esc(info["language"] or "another language")}.</b> '
-                'Hebrew names and shekel amounts are misread, so nothing from a Hebrew picture can be trusted until Hebrew text recognition is installed in Windows.</p>')
+                'Hebrew names and shekel amounts are misread, so nothing from a Hebrew picture can be trusted until Hebrew text recognition is installed in Windows.'
+                + (f'<br><span class="cap" dir="ltr">{esc(info["detail"])}</span>' if info.get("detail") else "") + '</p>')
     return f'<p class="banner"><b>✖ Text recognition is off.</b> {esc(info["why"])}</p>'
 
 
