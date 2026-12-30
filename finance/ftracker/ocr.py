@@ -11,6 +11,10 @@ PACKAGES = ["winrt-runtime", "winrt-Windows.Foundation", "winrt-Windows.Foundati
             "winrt-Windows.Graphics.Imaging", "winrt-Windows.Media.Ocr", "winrt-Windows.Storage", "winrt-Windows.Storage.Streams"]
 
 
+NO_HEBREW = ("Hebrew recognition is not installed on this computer, so Hebrew names and shekel amounts are often misread. "
+             "Install Hebrew in Windows (steps below) for a reliable reading.")
+
+
 def status() -> tuple[bool, str]:
     """(ready, what to tell the user)."""
     if sys.platform != "win32":
@@ -73,6 +77,5 @@ def read_words(path) -> tuple[list[dict] | None, str]:
         return None, f"The picture could not be read ({exc})."
     if not words:
         return None, "No text was found in the picture."
-    note = "" if lang in ("he", "he-IL") else ("Hebrew recognition is not installed on this computer, so Hebrew names may be wrong. Numbers are fine. "
-                                              "To add it: Windows Settings, Time & language, Language & region, add Hebrew.")
+    note = "" if lang in ("he", "he-IL") else NO_HEBREW
     return words, note

@@ -350,3 +350,25 @@ def test_the_balances_page_offers_it_too_when_recognition_is_off(app, home, monk
     assert "Check the numbers against the picture" in page and "Turn on text recognition" in page and "Read it as charges" in page
     monkeypatch.setattr(ocr, "sys", types.SimpleNamespace(platform="linux"))
     assert "Turn on text recognition" not in text(get(app, f"/screen/{quote(name)}"))                # only Windows has it
+
+
+def test_a_missing_hebrew_pack_comes_with_the_steps_and_a_button(app, home, monkeypatch):
+    import types
+    monkeypatch.setattr(ocr, "read_words", lambda path: ([_w("x", 1, 1)], ocr.NO_HEBREW))
+    monkeypatch.setattr(ocr, "status", lambda: (True, "Ready."))
+    monkeypatch.setattr(ocr, "sys", types.SimpleNamespace(platform="win32"))
+    name = _drop(home, "he.png", b"\x89PNG-he")
+    for url in (f"/screen/{quote(name)}", f"/screen/{quote(name)}?as=charges"):
+        page = text(get(app, url))
+        assert "Install Hebrew in Windows, once" in page and "Optical character recognition" in page
+        assert "/screens/language" in page and "Numbers are fine" not in page
+
+
+def test_the_language_button_opens_only_the_fixed_windows_settings_page(app, monkeypatch):
+    import os
+    opened = []
+    monkeypatch.setattr(os, "startfile", lambda target: opened.append(target), raising=False)
+    res = post(app, "/screens/language", {"target": "calc.exe"})                                   # nothing from the form is ever used
+    assert res.status == 303 and opened == ["ms-settings:regionlanguage"]
+    monkeypatch.delattr(os, "startfile")
+    assert "err" in dict(post(app, "/screens/language", {}).headers)["Set-Cookie"]                 # not on a computer without Windows

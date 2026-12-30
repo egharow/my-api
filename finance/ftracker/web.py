@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import os
 import sqlite3
 import re
 import secrets
@@ -787,6 +788,14 @@ class App:
                         return self._redirect("/upload", "Could not read your Drive folder: " + err, err=True)
                 note = watchfolder.scan(conn, self.home, date.fromisoformat(self._today()), force=True)
                 return self._redirect("/upload", note or "Nothing new in the folder.")
+            if path == "/screens/language":
+                if not hasattr(os, "startfile"):
+                    return self._redirect(back, "This only works on Windows.", err=True)
+                try:
+                    os.startfile("ms-settings:regionlanguage")              # a fixed Windows Settings page, nothing from the form
+                except OSError as exc:
+                    return self._redirect(back, f"Windows would not open the settings page ({exc}). Open Settings, Time & language, Language & region yourself.", err=True)
+                return self._redirect(back, "Windows Settings opened. Add Hebrew there, then Quit this app and open it again.")
             if path == "/screens/install":
                 ok, log = ocr.install()
                 return self._redirect("/screens", "Text recognition is on." if ok else "It could not be installed: " + log[-160:], err=not ok)

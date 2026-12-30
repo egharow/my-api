@@ -46,6 +46,22 @@ def _turn_on_card(ctx: Ctx) -> str:
             + _form(ctx, "/screens/install", '<button>Turn on text recognition</button>', "inline") + "</div>")
 
 
+def _note_html(ctx: Ctx, note: str) -> str:
+    """The reading note. When Hebrew is missing in Windows, it comes with the steps and a button that opens the right Settings page."""
+    if not note:
+        return ""
+    if note != ocr.NO_HEBREW:
+        return f'<p class="banner">{esc(note)}</p>'
+    return ('<div class="card" style="margin-bottom:12px"><h2>Install Hebrew in Windows, once</h2>'
+            f'<p class="muted">{esc(note)} Pictures with Hebrew are not read properly until it is installed.</p>'
+            '<ol><li>Press the button below: Windows opens its <b>Language &amp; region</b> settings.</li>'
+            '<li>Press <b>Add a language</b>, type <b>Hebrew</b>, choose it and press <b>Next</b>.</li>'
+            '<li>Keep <b>Optical character recognition</b> ticked, then press <b>Install</b>. It downloads a few MB.</li>'
+            '<li>When it is done, <b>Quit</b> this app (bottom of the left menu) and open it again.</li></ol>'
+            + (_form(ctx, "/screens/language", '<button>Open Windows language settings</button>', "inline") if ocr.sys.platform == "win32" else "")
+            + "</div>")
+
+
 def review_page(conn: sqlite3.Connection, ctx: Ctx, home: Home, name: str, q: dict | None = None) -> str:
     q = q or {}
     safe = screens.safe_name(name)
@@ -90,7 +106,7 @@ def review_page(conn: sqlite3.Connection, ctx: Ctx, home: Home, name: str, q: di
                  f'<table><thead><tr><th>Account</th><th class="n">Last value</th><th>New value</th></tr></thead><tbody>{manual}</tbody></table></details>'
                  '<p class="row" style="margin-top:12px"><button>Approve and save the ticked balances</button> '
                  f'<button class="quiet" formaction="/screens/skip">Not now, I am done with this picture</button></p>')
-    notice = f'<p class="banner">{esc(note)}</p>' if note else ""
+    notice = _note_html(ctx, note)
     notice += _turn_on_card(ctx)
     notice += (f'<p class="cap">Is this a list of card charges, not balances? <a href="/screen/{quote(safe)}?as=charges">Read it as charges</a>.</p>')
     return layout(conn, ctx, "/screens", "Screenshot",
@@ -156,7 +172,7 @@ def charges_page(conn: sqlite3.Connection, ctx: Ctx, safe: str, words: list | No
                  '<p class="row" style="margin-top:12px"><button>Approve and save the ticked charges</button> '
                  f'<button class="quiet" formaction="/screens/skip" formnovalidate>Not now, I am done with this picture</button></p>', "")
     form = form.replace('<form method="post"', '<form id="chg" method="post"', 1)
-    notice = f'<p class="banner">{esc(note)}</p>' if note else ""
+    notice = _note_html(ctx, note)
     notice += _turn_on_card(ctx)
     title = f'Charges on {esc(got["card_text"])}' if got["card_text"] else "Card charges"
     return layout(conn, ctx, "/screens", "Screenshot",
