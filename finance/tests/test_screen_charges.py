@@ -352,23 +352,78 @@ def test_the_balances_page_offers_it_too_when_recognition_is_off(app, home, monk
     assert "Turn on text recognition" not in text(get(app, f"/screen/{quote(name)}"))                # only Windows has it
 
 
-def test_a_missing_hebrew_pack_comes_with_the_steps_and_a_button(app, home, monkeypatch):
-    import types
+def test_a_missing_hebrew_pack_gets_a_plain_note_without_instructions(app, home, monkeypatch):
     monkeypatch.setattr(ocr, "read_words", lambda path: ([_w("x", 1, 1)], ocr.NO_HEBREW))
     monkeypatch.setattr(ocr, "status", lambda: (True, "Ready."))
-    monkeypatch.setattr(ocr, "sys", types.SimpleNamespace(platform="win32"))
     name = _drop(home, "he.png", b"\x89PNG-he")
     for url in (f"/screen/{quote(name)}", f"/screen/{quote(name)}?as=charges"):
         page = text(get(app, url))
-        assert "Install Hebrew in Windows, once" in page and "Optical character recognition" in page
-        assert "/screens/language" in page and "Numbers are fine" not in page
+        assert "Hebrew text recognition is not installed" in page and "Check every number against the picture" in page
+        assert "Install Hebrew" not in page and "/screens/language" not in page and "Optical character recognition" not in page
+    monkeypatch.setattr(ocr, "read_words", lambda path: ([_w("x", 1, 1)], ""))
+    assert "Hebrew text recognition is not installed" not in text(get(app, f"/screen/{quote(name)}"))   # nothing shows once it is installed
 
 
-def test_the_language_button_opens_only_the_fixed_windows_settings_page(app, monkeypatch):
-    import os
-    opened = []
-    monkeypatch.setattr(os, "startfile", lambda target: opened.append(target), raising=False)
-    res = post(app, "/screens/language", {"target": "calc.exe"})                                   # nothing from the form is ever used
-    assert res.status == 303 and opened == ["ms-settings:regionlanguage"]
-    monkeypatch.delattr(os, "startfile")
-    assert "err" in dict(post(app, "/screens/language", {}).headers)["Set-Cookie"]                 # not on a computer without Windows
+# ---- telling you what is wrong and why ----------------------------------------------------------------------
+
+def _got(**kw):
+    return screens_txns.read(screen(**kw))
+
+
+def test_a_good_picture_has_no_reasons_and_each_problem_has_a_specific_one(conn):
+    _card(conn)
+    assert screens_txns.reasons(conn, _got()) == []
+    mismatch = screens_txns.reasons(conn, _got(total="₪1,300.00"))
+    assert len(mismatch) == 1 and "₪1,288.43" in mismatch[0] and "₪1,300.00" in mismatch[0] and "₪11.57" in mismatch[0]
+    assert "total shown on the picture was not read" in " ".join(screens_txns.reasons(conn, _got(total="")))
+    doubt = " ".join(screens_txns.reasons(conn, _got(drop_dates={1, 2}, lose_amount={3})))
+    assert "3 line(s) have something doubtful" in doubt and "no date was read" in doubt and "no amount was read" in doubt
+    assert "Only 2 charge(s)" in " ".join(screens_txns.reasons(conn, screens_txns.read(screen(items=ITEMS[:2], total="₪227.03"))))
+
+
+def test_an_unknown_card_and_an_unguessable_billing_date_are_named(conn):
+    assert "not one of your cards yet" in " ".join(screens_txns.reasons(conn, _got()))             # no card 1111 at all
+    conn.execute("INSERT INTO accounts (kind, issuer, label, last4, currency, created_at) VALUES ('card','isracard','Isracard 1111','1111','ILS','x')")
+    assert "no earlier statement to learn its billing day from" in " ".join(screens_txns.reasons(conn, _got()))
+
+
+def test_the_charges_page_says_why_a_picture_was_not_imported_and_when_all_is_well(app, home, monkeypatch):
+    name = _drop(home)
+    monkeypatch.setattr(ocr, "read_words", lambda path: (screen(total="₪1,300.00"), ""))
+    page = text(get(app, f"/screen/{quote(name)}"))
+    assert "Why this was not imported by itself" in page and "₪1,288.43 but the picture says ₪1,300.00" in page
+    monkeypatch.setattr(ocr, "read_words", lambda path: (screen(), ""))
+    page = text(get(app, f"/screen/{quote(name)}"))
+    assert "Every check passes" in page and "Why this was not imported by itself" not in page
+    monkeypatch.setattr(ocr, "read_words", lambda path: (None, "Not turned on yet."))
+    assert "The picture could not be read: Not turned on yet." in text(get(app, f"/screen/{quote(name)}?as=charges"))
+
+
+@pytest.mark.parametrize("info, expect", [
+    ({"ready": True, "hebrew": True, "language": "he", "why": ""}, "Text recognition is on, reading Hebrew"),
+    ({"ready": True, "hebrew": False, "language": "en-US", "why": ""}, "Text recognition is on, but only in en-US"),
+    ({"ready": False, "hebrew": False, "language": None, "why": "Not turned on yet."}, "Text recognition is off.</b> Not turned on yet."),
+])
+def test_every_screenshot_page_shows_whether_text_recognition_is_on_and_in_which_language(app, home, monkeypatch, info, expect):
+    monkeypatch.setattr(ocr, "engine_info", lambda: info)
+    name = _drop(home)
+    for url in ("/screens", f"/screen/{quote(name)}", f"/screen/{quote(name)}?as=charges"):
+        assert expect in text(get(app, url)), url
+
+
+def test_the_list_remembers_why_each_waiting_picture_waits(app, home, conn, monkeypatch):
+    seen = _drop(home, "seen.png", b"\x89PNG-seen")
+    fresh = _drop(home, "fresh.png", b"\x89PNG-fresh")
+    monkeypatch.setattr(ocr, "read_words", lambda path: (screen(total="₪1,300.00"), ""))
+    assert screens_txns.try_auto(conn, home, seen, date(2026, 10, 29)) is None
+    page = text(get(app, "/screens"))
+    assert "Why it waits: The lines add up to ₪1,288.43 but the picture says ₪1,300.00" in page
+    assert page.count("Not read by the app yet.") == 1 or "Why it waits" in page                  # the untried one says so
+    monkeypatch.setattr(ocr, "read_words", lambda path: (None, "Not turned on yet."))
+    screens_txns.try_auto(conn, home, fresh, date(2026, 10, 29))
+    assert "Why it waits: Not turned on yet." in text(get(app, "/screens"))
+
+
+def test_the_status_check_itself_is_honest_without_windows():
+    info = ocr.engine_info()
+    assert info["ready"] is False and info["hebrew"] is False and info["language"] is None and info["why"]

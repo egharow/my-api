@@ -216,39 +216,98 @@ def retry_waiting(conn: sqlite3.Connection, home, today: date) -> list[str]:
     return out
 
 
+def reasons(conn: sqlite3.Connection, got: dict) -> list[str]:
+    """Why this picture would not be imported by itself, in plain words. Empty means every check passes.
+    The automatic import and the review page both use this, so what you read is exactly what the app decided."""
+    out: list[str] = []
+    lines, last4, stated = got["lines"], got["last4"], got["stated_total"]
+    if len(lines) < 3:
+        out.append(f"Only {len(lines)} charge(s) were read; at least 3 are needed to trust a picture.")
+    if not last4:
+        out.append("The card's last 4 digits were not read from the title.")
+    else:
+        acct = find_account(conn, last4)
+        if not acct:
+            out.append(f"The card ending {last4} is not one of your cards yet. Import one of its statements first, or approve this picture by hand.")
+        elif not guess_issuer(conn, last4, got["card_text"]):
+            out.append(f"The card company for {last4} is not known.")
+        else:
+            dates = [ln["date"] for ln in lines if ln["date"]]
+            billing = guess_billing(conn, last4, dates)
+            if billing is None:
+                out.append("The billing date could not be worked out: this card has no earlier statement to learn its billing day from.")
+            elif dates and (billing - max(dates)).days > 45:
+                out.append(f"The guessed billing date ({billing:%d/%m/%Y}) is more than 45 days after the newest charge, which looks wrong.")
+    doubtful = [ln for ln in lines if ln["flags"] or ln["date"] is None or ln["amount"] is None]
+    if doubtful:
+        kinds = sorted({f for ln in doubtful for f in ln["flags"]} | ({"no date was read"} if any(ln["date"] is None for ln in doubtful) else set())
+                       | ({"no amount was read"} if any(ln["amount"] is None for ln in doubtful) else set()))
+        out.append(f"{len(doubtful)} line(s) have something doubtful: " + "; ".join(kinds) + ".")
+    if stated is None:
+        out.append("The total shown on the picture was not read, so the lines cannot be checked against it. Type it in the box to check.")
+    elif not any(ln["amount"] is None for ln in lines):
+        total = round(sum(ln["amount"] for ln in lines), 2)
+        if total != round(stated, 2):
+            out.append(f"The lines add up to ₪{total:,.2f} but the picture says ₪{stated:,.2f} (a difference of ₪{abs(total - stated):,.2f}): "
+                       "an amount, a minus sign or a whole line was misread.")
+    return out
+
+
+REASON_KEY = "screens_reason"
+
+
+def _remember_reason(conn: sqlite3.Connection, path, text: str) -> None:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (REASON_KEY,)).fetchone()
+    data = json.loads(row[0]) if row else {}
+    data[screens.sha(path)] = text
+    if len(data) > 200:
+        data = dict(list(data.items())[-200:])
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (REASON_KEY, json.dumps(data, ensure_ascii=False)))
+    conn.commit()
+
+
+def reason_for(conn: sqlite3.Connection, path) -> str:
+    """What the app said the last time it tried this picture by itself ('' if it never did)."""
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (REASON_KEY,)).fetchone()
+    try:
+        return (json.loads(row[0]) if row else {}).get(screens.sha(path), "")
+    except (OSError, ValueError):
+        return ""
+
+
 def try_auto(conn: sqlite3.Connection, home, name: str, today: date) -> str | None:
-    """Import a charges screenshot without asking, but only when nothing is doubtful: a card you already have, every line with a
-    date and an amount and no flag, and the lines adding up exactly to the total the picture shows. Anything else stays in your
-    to-do list for you to check. Returns a short message when it imported, else None."""
+    """Import a charges screenshot without asking, but only when nothing is doubtful (see reasons()). Anything else stays in your
+    to-do list, with the reason remembered so you can see why. Returns a short message when it imported, else None."""
     from . import importer, ocr
     try:
         path = screens.dir_of(home) / name
-        words, _ = ocr.read_words(path)
+        words, why = ocr.read_words(path)
         if not words:
+            _remember_reason(conn, path, why or "The picture could not be read.")
             return None                                                    # no text recognition (yet): try again another time
         _remember_tried(conn, path)
         if not looks_like(words):
+            _remember_reason(conn, path, "This does not look like a list of card charges (balance pictures always wait for your approval).")
             return None
         got = read(words)
+        problems = reasons(conn, got)
+        if problems:
+            _remember_reason(conn, path, " ".join(problems))
+            return None
         lines, last4, stated = got["lines"], got["last4"], got["stated_total"]
-        if len(lines) < 3 or not last4 or stated is None:
-            return None
-        if any(ln["flags"] or ln["date"] is None or ln["amount"] is None for ln in lines):
-            return None
-        if round(sum(ln["amount"] for ln in lines), 2) != round(stated, 2):
-            return None                                                    # the picture does not add up: a human has to look
         acct = find_account(conn, last4)
-        issuer = guess_issuer(conn, last4, got["card_text"]) if acct else None
         dates = [ln["date"] for ln in lines]
-        billing = guess_billing(conn, last4, dates) if acct else None
-        if not issuer or billing is None or (billing - max(dates)).days > 45:
-            return None
-        parsed = to_parsed(issuer, last4, acct["label"], billing, stated, lines)
+        billing = guess_billing(conn, last4, dates)
+        parsed = to_parsed(guess_issuer(conn, last4, got["card_text"]), last4, acct["label"], billing, stated, lines)
         res = importer.import_parsed(home, conn, parsed, path, today)
         screens.mark_done(conn, path)
         if res.status != "imported":
             return None
         extra = f", {res.skipped_txns} already here from a statement" if res.skipped_txns else ""
         return f"{res.new_txns} charge(s) imported automatically from a screenshot of card {last4}, billed {billing:%d/%m/%Y}, total matched{extra}"
-    except Exception:                                                      # never let a picture break a folder check or an upload
+    except Exception as exc:                                               # never let a picture break a folder check or an upload
+        try:
+            _remember_reason(conn, screens.dir_of(home) / name, f"Something went wrong while reading it ({type(exc).__name__}).")
+        except Exception:
+            pass
         return None

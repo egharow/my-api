@@ -11,8 +11,8 @@ PACKAGES = ["winrt-runtime", "winrt-Windows.Foundation", "winrt-Windows.Foundati
             "winrt-Windows.Graphics.Imaging", "winrt-Windows.Media.Ocr", "winrt-Windows.Storage", "winrt-Windows.Storage.Streams"]
 
 
-NO_HEBREW = ("Hebrew recognition is not installed on this computer, so Hebrew names and shekel amounts are often misread. "
-             "Install Hebrew in Windows (steps below) for a reliable reading.")
+NO_HEBREW = ("Hebrew text recognition is not installed on this computer, so Hebrew names and shekel amounts are often misread. "
+             "Check every number against the picture.")
 
 
 def status() -> tuple[bool, str]:
@@ -35,11 +35,10 @@ def install() -> tuple[bool, str]:
     return done.returncode == 0, (done.stdout + done.stderr)[-400:]
 
 
-async def _read(path: str) -> tuple[list[dict], str]:
+def _pick_engine():
+    """The recognition engine to use and the language it reads: Hebrew when Windows has it, else English or your own languages."""
     from winrt.windows.globalization import Language
-    from winrt.windows.graphics.imaging import BitmapDecoder
     from winrt.windows.media.ocr import OcrEngine
-    from winrt.windows.storage import FileAccessMode, StorageFile
     engine, used = None, ""
     for tag in ("he", "he-IL", "en-US"):
         try:
@@ -54,6 +53,25 @@ async def _read(path: str) -> tuple[list[dict], str]:
         used = "your Windows languages"
     if engine is None:
         raise RuntimeError("Windows has no text recognition language installed")
+    return engine, used
+
+
+def engine_info() -> dict:
+    """What text recognition would do right now, without reading a picture: ready, whether it reads Hebrew, in which language, and why not."""
+    ok, why = status()
+    if not ok:
+        return {"ready": False, "hebrew": False, "language": None, "why": why}
+    try:
+        _engine, used = _pick_engine()
+    except Exception as exc:
+        return {"ready": False, "hebrew": False, "language": None, "why": f"Windows has no text recognition language installed ({exc})."}
+    return {"ready": True, "hebrew": used in ("he", "he-IL"), "language": used, "why": ""}
+
+
+async def _read(path: str) -> tuple[list[dict], str]:
+    from winrt.windows.graphics.imaging import BitmapDecoder
+    from winrt.windows.storage import FileAccessMode, StorageFile
+    engine, used = _pick_engine()
     f = await StorageFile.get_file_from_path_async(path)
     stream = await f.open_async(FileAccessMode.READ)
     bitmap = await (await BitmapDecoder.create_async(stream)).get_software_bitmap_async()

@@ -22,16 +22,39 @@ def _accounts(conn: sqlite3.Connection, today: str):
 
 def list_page(conn: sqlite3.Connection, ctx: Ctx, home: Home) -> str:
     names = screens.waiting_names(home)
-    ready, why = ocr.status()
-    reader = ('<p class="chip good"><b>✔</b> Text recognition is on</p>' if ready else
-              f'<p class="muted">Text recognition: {esc(why)}</p>'
-              + (_form(ctx, "/screens/install", '<button>Turn on text recognition</button> <span class="cap">One-time download of about 10 MB. Needs the internet.</span>', "row")
-                 if ocr.sys.platform == "win32" else ""))
-    rows = "".join(f'<div class="srcrow"><span dir="auto">{esc(n)}</span><span><a class="btnlink" href="/screen/{esc(n)}">Check it</a></span></div>' for n in names)
-    body = ('<h1>Balance screenshots</h1><p class="muted">Save a screenshot of your balances in the same Drive folder as your statements, or drop it on the Upload page. '
-            'It shows up in your to-do list. The numbers are read, shown beside the picture, and saved only when you approve them.</p>'
+    reader = _status_line() + _turn_on_card(ctx)
+
+    def waiting(n):
+        reason = screens_txns.reason_for(conn, screens.dir_of(home) / n)
+        why = (f'<div class="cap" style="max-width:640px">Why it waits: {esc(reason)}</div>' if reason else
+               '<div class="cap">Not read by the app yet.</div>')
+        return (f'<div class="srcrow"><span dir="auto">{esc(n)}{why}</span>'
+                f'<span><a class="btnlink" href="/screen/{quote(n)}">Check it</a></span></div>')
+    rows = "".join(waiting(n) for n in names)
+    body = ('<h1>Screenshots</h1><p class="muted">Save a screenshot of your balances, or of a list of card charges, in the same Drive folder as your statements, '
+            'or drop it on the Upload page. Charge lists that add up to their own total are imported by themselves; everything else waits here, '
+            'with the reason. The numbers are shown beside the picture and saved only when you approve them.</p>'
             f'<div class="card">{reader}</div><div class="card" style="margin-top:14px"><h2>Waiting for you</h2>{rows or "<p class=muted>None.</p>"}</div>')
-    return layout(conn, ctx, "/screens", "Balance screenshots", body)
+    return layout(conn, ctx, "/screens", "Screenshots", body)
+
+
+def _status_line() -> str:
+    """Is text recognition on, and which language is it reading? Shown on every screenshot page, so a bad reading is never a mystery."""
+    info = ocr.engine_info()
+    if info["ready"] and info["hebrew"]:
+        return '<p class="chip good"><b>✔</b> Text recognition is on, reading Hebrew.</p>'
+    if info["ready"]:
+        return (f'<p class="banner"><b>⚠ Text recognition is on, but only in {esc(info["language"] or "another language")}.</b> '
+                'Hebrew names and shekel amounts are misread, so nothing from a Hebrew picture can be trusted until Hebrew text recognition is installed in Windows.</p>')
+    return f'<p class="banner"><b>✖ Text recognition is off.</b> {esc(info["why"])}</p>'
+
+
+def _why_box(problems: list[str], reading: bool) -> str:
+    """What stopped this picture from importing by itself, or a green line when nothing did."""
+    if not problems:
+        return ('<p class="chip good"><b>✔</b> Every check passes for this picture: it is safe to approve, and a picture like it '
+                'is imported by itself.</p>') if reading else ""
+    return ('<div class="banner"><b>Why this was not imported by itself</b><ul>' + "".join(f"<li>{esc(p)}</li>" for p in problems) + "</ul></div>")
 
 
 def _turn_on_card(ctx: Ctx) -> str:
@@ -47,19 +70,7 @@ def _turn_on_card(ctx: Ctx) -> str:
 
 
 def _note_html(ctx: Ctx, note: str) -> str:
-    """The reading note. When Hebrew is missing in Windows, it comes with the steps and a button that opens the right Settings page."""
-    if not note:
-        return ""
-    if note != ocr.NO_HEBREW:
-        return f'<p class="banner">{esc(note)}</p>'
-    return ('<div class="card" style="margin-bottom:12px"><h2>Install Hebrew in Windows, once</h2>'
-            f'<p class="muted">{esc(note)} Pictures with Hebrew are not read properly until it is installed.</p>'
-            '<ol><li>Press the button below: Windows opens its <b>Language &amp; region</b> settings.</li>'
-            '<li>Press <b>Add a language</b>, type <b>Hebrew</b>, choose it and press <b>Next</b>.</li>'
-            '<li>Keep <b>Optical character recognition</b> ticked, then press <b>Install</b>. It downloads a few MB.</li>'
-            '<li>When it is done, <b>Quit</b> this app (bottom of the left menu) and open it again.</li></ol>'
-            + (_form(ctx, "/screens/language", '<button>Open Windows language settings</button>', "inline") if ocr.sys.platform == "win32" else "")
-            + "</div>")
+    return f'<p class="banner">{esc(note)}</p>' if note else ""
 
 
 def review_page(conn: sqlite3.Connection, ctx: Ctx, home: Home, name: str, q: dict | None = None) -> str:
@@ -106,9 +117,10 @@ def review_page(conn: sqlite3.Connection, ctx: Ctx, home: Home, name: str, q: di
                  f'<table><thead><tr><th>Account</th><th class="n">Last value</th><th>New value</th></tr></thead><tbody>{manual}</tbody></table></details>'
                  '<p class="row" style="margin-top:12px"><button>Approve and save the ticked balances</button> '
                  f'<button class="quiet" formaction="/screens/skip">Not now, I am done with this picture</button></p>')
-    notice = _note_html(ctx, note)
+    notice = _status_line() + _note_html(ctx, note)
     notice += _turn_on_card(ctx)
-    notice += (f'<p class="cap">Is this a list of card charges, not balances? <a href="/screen/{quote(safe)}?as=charges">Read it as charges</a>.</p>')
+    notice += (f'<p class="cap">Balance pictures always wait for your approval: matching a balance to the right account involves a guess.</p>'
+               f'<p class="cap">Is this a list of card charges, not balances? <a href="/screen/{quote(safe)}?as=charges">Read it as charges</a>.</p>')
     return layout(conn, ctx, "/screens", "Screenshot",
                   f'<p><a href="/screens">← Screenshots</a></p><h1>Check the numbers against the picture</h1>{notice}'
                   f'<div class="shotgrid"><div class="shotimg"><a href="/screens/file/{esc(safe)}" target="_blank" rel="noopener">'
@@ -172,7 +184,13 @@ def charges_page(conn: sqlite3.Connection, ctx: Ctx, safe: str, words: list | No
                  '<p class="row" style="margin-top:12px"><button>Approve and save the ticked charges</button> '
                  f'<button class="quiet" formaction="/screens/skip" formnovalidate>Not now, I am done with this picture</button></p>', "")
     form = form.replace('<form method="post"', '<form id="chg" method="post"', 1)
-    notice = _note_html(ctx, note)
+    if not words:
+        problems = [f"The picture could not be read: {note or 'no text was found'}"]
+    elif not got["lines"]:
+        problems = ["No charges were found in the text that was read. This may not be a list of card charges."]
+    else:
+        problems = screens_txns.reasons(conn, got)
+    notice = _status_line() + _note_html(ctx, note) + _why_box(problems, bool(words and got["lines"]))
     notice += _turn_on_card(ctx)
     title = f'Charges on {esc(got["card_text"])}' if got["card_text"] else "Card charges"
     return layout(conn, ctx, "/screens", "Screenshot",
