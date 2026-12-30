@@ -168,6 +168,11 @@ class App:
                     import traceback
                     print(traceback.format_exc())
                     note = ""
+                try:
+                    again = screens_txns.retry_waiting(conn, self.home, date.fromisoformat(self._today()))
+                    note = "; ".join(x for x in (note, *again) if x)
+                except Exception:
+                    pass
                 if note and not ctx.flash:
                     ctx.flash, ctx.flash_kind = note, "ok"
                 try:
@@ -347,7 +352,9 @@ class App:
                     saved.append(screens.save_upload(self.home, fl.name, fl.data))
                 except ValueError as exc:
                     errors.append(str(exc))
-            return self._json(200 if saved else 400, {"saved": saved, "error": "; ".join(errors)} if errors else {"saved": saved})
+            autos = self._auto_pictures(saved)
+            body_ = {"saved": saved} | ({"auto": list(autos.values())} if autos else {})
+            return self._json(200 if saved else 400, body_ | ({"error": "; ".join(errors)} if errors else {}))
         if path == "/upload":
             pics = [fl for fl in files if Path(fl.name).suffix.lower() in screens.IMAGE_EXT]
             files = [fl for fl in files if fl not in pics]
@@ -357,10 +364,12 @@ class App:
                     seen_pics.append(screens.save_upload(self.home, fl.name, fl.data))
                 except ValueError:
                     pass
+            autos = self._auto_pictures(seen_pics)
+            label = lambda n: f"{n} ({autos[n]})" if n in autos else f"{n} (screenshot, see your to-do list)"
             if pics and not files:
-                return self._json(200, {"saved": [f"{n} (screenshot, see your to-do list)" for n in seen_pics], "rejected": []})
+                return self._json(200, {"saved": [label(n) for n in seen_pics], "rejected": []})
             saved, rejected = uploads.save_to_inbox(files, self.home.inbox)
-            saved += [f"{n} (screenshot, see your to-do list)" for n in seen_pics]
+            saved += [label(n) for n in seen_pics]
             return self._json(200, {"saved": saved, "rejected": rejected})
         f = files[0]
         if not f.name.lower().endswith(".xlsx"):
@@ -379,6 +388,21 @@ class App:
             dest.unlink(missing_ok=True)
             return self._json(400, {"error": f"That file could not be read as your budget sheet ({exc})."})
         return self._json(200, {"token": token})
+
+    def _auto_pictures(self, names: list[str]) -> dict[str, str]:
+        """Charge screenshots that prove themselves (the lines add up to the picture's total) are imported at once."""
+        out: dict[str, str] = {}
+        if not names:
+            return out
+        conn = connect(self.home.db_path)
+        try:
+            for n in names:
+                msg = screens_txns.try_auto(conn, self.home, n, date.fromisoformat(self._today()))
+                if msg:
+                    out[n] = msg
+        finally:
+            conn.close()
+        return out
 
     def _history_page(self, conn, ctx, token: str) -> Response:
         if not token:

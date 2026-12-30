@@ -225,3 +225,104 @@ def test_a_closed_card_stops_being_asked_for_but_keeps_its_earlier_statements(co
     cl = expected.checklist(conn, "2026-12-30")
     assert any(i["label"] == "Amex 2222" and i["status"] == "done" for g in cl["groups"] for i in g["items"] if i.get("month") == "2026-11")
     assert not [a for a in expected.expected_files(conn, "2026-12-30") if a["source"] == "Amex 2222"]
+
+
+# ---- importing by itself when the picture proves itself ---------------------------------------------------------------
+
+import json  # noqa: E402
+
+from ftracker import watchfolder  # noqa: E402
+from .test_app import multipart  # noqa: E402
+
+
+def _auto_app(home, conn, monkeypatch, words):
+    accounts.add_owner(conn, "Ely")
+    _card(conn)
+    monkeypatch.setattr(ocr, "read_words", lambda path: (words, ""))
+    return App(home, today="2026-10-29")
+
+
+def _transactions(conn):
+    return conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+
+
+def test_a_picture_that_adds_up_is_imported_by_the_folder_watch_without_asking(home, conn, monkeypatch, tmp_path):
+    _auto_app(home, conn, monkeypatch, screen())
+    folder = tmp_path / "Drive"; folder.mkdir()
+    pic = folder / "charges.png"; pic.write_bytes(b"\x89PNG-auto-1")
+    import os, time
+    os.utime(pic, (time.time() - 60,) * 2)
+    watchfolder._last_scan["t"] = 0.0
+    watchfolder.set_folder(conn, home, str(folder))
+    msg = watchfolder.scan(conn, home, date(2026, 10, 29), force=True)
+    assert "imported automatically from a screenshot of card 1111, billed 02/11/2026, total matched" in msg and "ready to check" not in msg
+    assert _transactions(conn) == 9 and screens.waiting_names(home) == []
+    assert conn.execute("SELECT DISTINCT source FROM transactions").fetchone()[0] == "screenshot"
+    assert pic.exists()                                                                            # your original stays in the folder
+
+
+@pytest.mark.parametrize("why, words", [
+    ("a date was not read", lambda: screen(drop_dates={1, 2, 3, 4})),
+    ("an amount was not read", lambda: screen(lose_amount={3})),
+    ("a shekel sign may be a digit", lambda: screen(shekel_as_digit={2})),
+    ("the picture shows no total", lambda: screen(total="")),
+    ("the lines do not add up to the total", lambda: screen(total="₪1,300.00")),
+    ("too few lines", lambda: screen(items=ITEMS[:2], total="₪227.03")),
+])
+def test_a_doubtful_picture_is_never_imported_by_itself(home, conn, monkeypatch, why, words):
+    app = _auto_app(home, conn, monkeypatch, words())
+    name = _drop(home)
+    assert screens_txns.try_auto(conn, home, name, date(2026, 10, 29)) is None, why
+    assert _transactions(conn) == 0 and screens.waiting_names(home) == [name]                     # it waits for you
+
+
+def test_a_card_the_app_does_not_know_waits_for_you(home, conn, monkeypatch):
+    accounts.add_owner(conn, "Ely")                                                                # no card 1111 exists
+    monkeypatch.setattr(ocr, "read_words", lambda path: (screen(), ""))
+    name = _drop(home)
+    assert screens_txns.try_auto(conn, home, name, date(2026, 10, 29)) is None and screens.waiting_names(home) == [name]
+
+
+def test_without_text_recognition_nothing_changes(home, conn, monkeypatch):
+    accounts.add_owner(conn, "Ely")
+    _card(conn)
+    monkeypatch.setattr(ocr, "read_words", lambda path: (None, "Not turned on yet."))
+    name = _drop(home)
+    assert screens_txns.try_auto(conn, home, name, date(2026, 10, 29)) is None and screens.waiting_names(home) == [name]
+
+
+def test_the_upload_page_imports_a_good_picture_at_once_and_queues_a_doubtful_one(home, conn, monkeypatch):
+    app = _auto_app(home, conn, monkeypatch, screen())
+    body, ctype = multipart([("good.png", b"\x89PNG-good")])
+    res = app.handle("POST", "/upload", {"host": "localhost:8765", "content-type": ctype, "x-csrf": app.csrf}, body)
+    assert "imported automatically" in json.loads(res.body)["saved"][0] and _transactions(conn) == 9 and screens.waiting_names(home) == []
+    monkeypatch.setattr(ocr, "read_words", lambda path: (screen(drop_dates={1, 2, 3, 4}), ""))
+    body, ctype = multipart([("doubtful.png", b"\x89PNG-doubtful")])
+    res = app.handle("POST", "/upload", {"host": "localhost:8765", "content-type": ctype, "x-csrf": app.csrf}, body)
+    assert "see your to-do list" in json.loads(res.body)["saved"][0] and screens.waiting_names(home) == ["doubtful.png"]
+    assert _transactions(conn) == 9                                                                # nothing more was added
+
+
+def test_pictures_already_waiting_are_tried_once_when_the_page_opens(home, conn, monkeypatch):
+    app = _auto_app(home, conn, monkeypatch, screen())
+    good, doubtful = _drop(home, "good.png", b"\x89PNG-old-good"), _drop(home, "doubtful.png", b"\x89PNG-old-doubtful")
+    calls = []
+    real = ocr.read_words
+    monkeypatch.setattr(ocr, "read_words", lambda p: (calls.append(p.name) or (screen(drop_dates={1, 2, 3, 4}) if p.name == "doubtful.png" else screen()), ""))
+    page = text(get(app, "/upload"))
+    assert "imported automatically" in page and _transactions(conn) == 9
+    assert screens.waiting_names(home) == ["doubtful.png"] and sorted(calls) == ["doubtful.png", "good.png"]
+    calls.clear()
+    get(app, "/upload"); get(app, "/")
+    assert calls == []                                                                             # a doubtful picture is not read again and again
+
+
+def test_nothing_is_marked_tried_while_text_recognition_is_off(home, conn, monkeypatch):
+    accounts.add_owner(conn, "Ely")
+    _card(conn)
+    app = App(home, today="2026-10-29")
+    name = _drop(home, "later.png", b"\x89PNG-later")
+    monkeypatch.setattr(ocr, "read_words", lambda p: (None, "Not turned on yet."))
+    get(app, "/upload")
+    monkeypatch.setattr(ocr, "read_words", lambda p: (screen(), ""))                              # recognition is turned on afterwards
+    assert "imported automatically" in text(get(app, "/upload")) and screens.waiting_names(home) == []

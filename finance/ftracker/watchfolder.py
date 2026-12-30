@@ -10,7 +10,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from . import importer, screens
+from . import importer, screens, screens_txns
 from .parsers.detect import PARSERS_VERSION, Unrecognised, parse_file
 from .config import Home
 
@@ -93,6 +93,7 @@ def scan(conn: sqlite3.Connection, home: Home, today: date | None = None, force:
     seen = set() if force else _seen(conn)       # "Check it now" tries everything not yet imported
     fresh: list[Path] = []
     pictures = 0
+    autos: list[str] = []
     stats = {"files": 0, "known": 0, "syncing": 0, "other": 0}
     downloads = _is_downloads(root)           # a Downloads folder holds everything: only real statements are taken
     for p in sorted(root.iterdir()):
@@ -106,7 +107,13 @@ def scan(conn: sqlite3.Connection, home: Home, today: date | None = None, force:
             if p.suffix.lower() in screens.IMAGE_EXT:                      # a screenshot of your balances: read when you open it
                 if time.time() - p.stat().st_mtime >= SETTLE_SECONDS and screens.safe_name(p.name) and p.stat().st_size <= screens.MAX_BYTES:
                     try:
-                        pictures += screens.pick_up(conn, home, p)
+                        if screens.pick_up(conn, home, p):
+                            fresh_name = (screens.waiting_names(home) or [""])[0]
+                            auto = screens_txns.try_auto(conn, home, fresh_name, today or date.today()) if fresh_name else None
+                            if auto:
+                                autos.append(auto)
+                            else:
+                                pictures += 1
                     except (OSError, ValueError):
                         pass
                 continue
@@ -133,7 +140,7 @@ def scan(conn: sqlite3.Connection, home: Home, today: date | None = None, force:
         except OSError:                                    # a file Windows will not let us open right now (open in Excel, still downloading)
             stats["locked"] = stats.get("locked", 0) + 1
 
-    pic_msg = f"{pictures} screenshot(s) ready to check" if pictures else ""
+    pic_msg = "; ".join(autos + ([f"{pictures} screenshot(s) ready to check"] if pictures else []))
     if downloads and not fresh:
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (SEEN_KEY, json.dumps({"v": PARSERS_VERSION, "hashes": sorted(seen)})))
         conn.commit()                                                      # other downloads are not read again on every look

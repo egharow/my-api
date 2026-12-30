@@ -4,6 +4,7 @@ Text recognition is imperfect on a phone screenshot (a shekel sign read as a dig
 trusted blindly: every line comes back with notes about what looks doubtful, the lines are added up against the total the
 picture shows, and the review page lets you fix anything before the charges are saved.
 """
+import json
 import re
 import sqlite3
 from collections import Counter
@@ -185,3 +186,69 @@ def to_parsed(issuer: str, last4: str, product: str, billing: date, stated_total
     st = ParsedStatement(issuer=issuer, account_kind="card", last4=last4, product=product or "card", billing_date=billing, period_start=None,
                          period_end=None, stated_total=stated_total, currency="ILS", txns=txns, holder_text="")
     return ParsedFile(issuer, "card_screenshot", [st])
+
+
+# ---- importing by itself, when the picture proves itself ----------------------------------------------------------
+
+TRIED_KEY = "screens_auto_tried"
+
+
+def _tried(conn: sqlite3.Connection) -> set[str]:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (TRIED_KEY,)).fetchone()
+    return set(json.loads(row[0])) if row else set()
+
+
+def _remember_tried(conn: sqlite3.Connection, path) -> None:
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (TRIED_KEY, json.dumps(sorted(_tried(conn) | {screens.sha(path)})[-500:])))
+    conn.commit()
+
+
+def retry_waiting(conn: sqlite3.Connection, home, today: date) -> list[str]:
+    """Pictures that were already waiting (they came before this existed, or text recognition was off): each is tried once."""
+    out = []
+    tried = _tried(conn)
+    for name in screens.waiting_names(home):
+        if screens.sha(screens.dir_of(home) / name) in tried:
+            continue
+        msg = try_auto(conn, home, name, today)
+        if msg:
+            out.append(msg)
+    return out
+
+
+def try_auto(conn: sqlite3.Connection, home, name: str, today: date) -> str | None:
+    """Import a charges screenshot without asking, but only when nothing is doubtful: a card you already have, every line with a
+    date and an amount and no flag, and the lines adding up exactly to the total the picture shows. Anything else stays in your
+    to-do list for you to check. Returns a short message when it imported, else None."""
+    from . import importer, ocr
+    try:
+        path = screens.dir_of(home) / name
+        words, _ = ocr.read_words(path)
+        if not words:
+            return None                                                    # no text recognition (yet): try again another time
+        _remember_tried(conn, path)
+        if not looks_like(words):
+            return None
+        got = read(words)
+        lines, last4, stated = got["lines"], got["last4"], got["stated_total"]
+        if len(lines) < 3 or not last4 or stated is None:
+            return None
+        if any(ln["flags"] or ln["date"] is None or ln["amount"] is None for ln in lines):
+            return None
+        if round(sum(ln["amount"] for ln in lines), 2) != round(stated, 2):
+            return None                                                    # the picture does not add up: a human has to look
+        acct = find_account(conn, last4)
+        issuer = guess_issuer(conn, last4, got["card_text"]) if acct else None
+        dates = [ln["date"] for ln in lines]
+        billing = guess_billing(conn, last4, dates) if acct else None
+        if not issuer or billing is None or (billing - max(dates)).days > 45:
+            return None
+        parsed = to_parsed(issuer, last4, acct["label"], billing, stated, lines)
+        res = importer.import_parsed(home, conn, parsed, path, today)
+        screens.mark_done(conn, path)
+        if res.status != "imported":
+            return None
+        extra = f", {res.skipped_txns} already here from a statement" if res.skipped_txns else ""
+        return f"{res.new_txns} charge(s) imported automatically from a screenshot of card {last4}, billed {billing:%d/%m/%Y}, total matched{extra}"
+    except Exception:                                                      # never let a picture break a folder check or an upload
+        return None
