@@ -85,7 +85,7 @@ def test_a_missed_date_between_two_lines_of_the_same_day_is_filled_in_and_said_s
 
 
 def test_other_screens_are_not_taken_for_charges():
-    balances = [_w("קרן לדוגמה", 300, 40), _w("₪22,705.48", 20, 40, 80), _w("קופה אחרת", 300, 100), _w("₪86,514.85", 20, 100, 80)]
+    balances = [_w("קרן לדוגמה", 300, 40), _w("₪1,000.50", 20, 40, 80), _w("קופה אחרת", 300, 100), _w("₪2,000.00", 20, 100, 80)]
     assert not screens_txns.looks_like(balances)
     assert not screens_txns.looks_like([]) and not screens_txns.looks_like(None)
 

@@ -210,21 +210,21 @@ def test_new_funds_copy_the_type_and_owner_of_a_similar_account(conn, home, tmp_
     balances.set_balance(conn, "מחר", 43000.0, "2026-10-09")
     app = tmp_path / "app"; app.mkdir()
     (app / "data_fixes.json").write_text(json.dumps([
-        {"id": "m1", "action": "rename_account", "label": "מחר", "to": "קרן מחר 45398021"},
-        {"id": "m2", "action": "add_account", "label": "קרן מחר 45398023", "like": "קרן מחר 45398021"},
+        {"id": "m1", "action": "rename_account", "label": "מחר", "to": "קרן מחר 70000011"},
+        {"id": "m2", "action": "add_account", "label": "קרן מחר 70000012", "like": "קרן מחר 70000011"},
         {"id": "m3", "action": "add_account", "label": "קרן השתלמות אינפינטי", "like": "כלל השתלמות"},
-        {"id": "m4", "action": "set_balance", "label": "קרן מחר 45398021", "amount": 22705.48, "as_of": "2026-10-30"},
-        {"id": "m5", "action": "set_balance", "label": "קרן מחר 45398023", "amount": 20989.39, "as_of": "2026-10-30"},
-        {"id": "m6", "action": "set_balance", "label": "קרן השתלמות אינפינטי", "amount": 3616, "as_of": "2026-11-04"},
+        {"id": "m4", "action": "set_balance", "label": "קרן מחר 70000011", "amount": 1000.5, "as_of": "2026-10-30"},
+        {"id": "m5", "action": "set_balance", "label": "קרן מחר 70000012", "amount": 900.25, "as_of": "2026-10-30"},
+        {"id": "m6", "action": "set_balance", "label": "קרן השתלמות אינפינטי", "amount": 300, "as_of": "2026-11-04"},
     ], ensure_ascii=False), encoding="utf-8")
     lines = datafixes.apply(conn, home, app, date(2026, 11, 4))
     assert not any(l.startswith("skipped") or "failed" in l for l in lines), lines
     rows = {r["label"]: (r["kind"], r["owner"]) for r in conn.execute(
         "SELECT a.label, a.kind, o.name AS owner FROM accounts a LEFT JOIN owners o ON o.id = a.owner_id")}
-    assert rows["קרן מחר 45398023"] == ("pension", "Ely") and rows["קרן השתלמות אינפינטי"] == ("pension", "Ely")
+    assert rows["קרן מחר 70000012"] == ("pension", "Ely") and rows["קרן השתלמות אינפינטי"] == ("pension", "Ely")
     latest = {r["label"]: r["amount"] for r in conn.execute(
         "SELECT a.label, b.amount FROM balances b JOIN accounts a ON a.id = b.account_id WHERE b.as_of >= '2026-10-30'")}
-    assert latest == {"קרן מחר 45398021": 22705.48, "קרן מחר 45398023": 20989.39, "קרן השתלמות אינפינטי": 3616.0}
+    assert latest == {"קרן מחר 70000011": 1000.5, "קרן מחר 70000012": 900.25, "קרן השתלמות אינפינטי": 300.0}
 
 
 def test_investment_categories_are_folded_into_one(conn, home, tmp_path):
@@ -246,3 +246,19 @@ def test_investment_categories_are_folded_into_one(conn, home, tmp_path):
     assert lines[0].startswith("merged into Transfer to savings: Investments (1 lines)"), lines
     assert conn.execute("SELECT COUNT(*) FROM categories WHERE name = 'Investments'").fetchone()[0] == 0
     assert conn.execute("SELECT c.name FROM transactions t JOIN categories c ON c.id = t.category_id WHERE t.dedupe_key = 'k1'").fetchone()[0] == "Transfer to savings"
+
+
+def test_an_account_is_found_whichever_quote_mark_its_hebrew_name_uses(conn, home):
+    from datetime import date
+    from ftracker import accounts, balances, datafixes
+    accounts.add_owner(conn, "Dana")
+    accounts.add_account(conn, "savings", "manual", "קד״ם", "Dana")                                  # typed with the Hebrew quote mark
+    balances.set_balance(conn, "קד״ם", 1000, "2026-11-02")
+    conn.commit()
+    fixes = [{"id": "r", "action": "rename_account", "label": 'קד"ם', "to": "קרן דוגמה 111"},        # asked for with a plain quote
+             {"id": "b", "action": "set_balance", "label": "קרן דוגמה 111", "amount": 1100, "as_of": "2026-11-30"}]
+    assert "renamed" in datafixes._run(conn, fixes[0], date(2026, 12, 30)) and "1,100.00" in datafixes._run(conn, fixes[1], date(2026, 12, 30))
+    assert conn.execute("SELECT label FROM accounts").fetchone()[0] == "קרן דוגמה 111"
+    rows = [(r["as_of"], r["amount"]) for r in conn.execute("SELECT as_of, amount FROM balances ORDER BY as_of")]
+    assert rows == [("2026-11-02", 1000.0), ("2026-11-30", 1100.0)]                                    # the old value stays in the history
+    assert datafixes._run(conn, {"id": "x", "action": "rename_account", "label": "no such", "to": "y"}, date(2026, 12, 30)).startswith("skipped")

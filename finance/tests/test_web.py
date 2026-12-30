@@ -880,35 +880,35 @@ def test_balances_can_be_filtered_to_what_was_not_filled_in_this_month(app, conn
 
 
 def test_balances_can_be_sorted_by_name_or_by_owner_next_to_the_filter(app, conn):
-    accounts.add_account(conn, "bank", "x", "Leumi 4943", "Shir")
+    accounts.add_account(conn, "bank", "x", "Bank 1111", "Shir")
     accounts.add_account(conn, "bank", "x", "ETRADE", "Ely")
-    accounts.add_account(conn, "bank", "x", "Leumi 5939", "Ely")
+    accounts.add_account(conn, "bank", "x", "Bank 2222", "Ely")
     conn.commit()
     form = text(get(app, "/balances")).split("Arrange your accounts")[0]
     assert 'id="balsort"' in form and "My own order" in form and "By name (same website together)" in form
     assert 'value="owner:Ely">By owner: Ely first' in form and 'value="owner:Shir">By owner: Shir first' in form
     assert form.index('id="balsort"') < form.index('id="baltable"')                           # next to the filter, above the table
-    assert 'data-name="leumi 4943" data-owner="Shir"' in form and 'data-owner="Ely"' in form  # every row carries what sorting needs
+    assert 'data-name="bank 1111" data-owner="Shir"' in form and 'data-owner="Ely"' in form  # every row carries what sorting needs
     assert form.count("data-i=") >= 3
 
 
-GEMEL = _words([
-    (150, [("אליקים", 400), ("גבריאל", 340), ("הרו", 300)]),
-    (230, [("₪27,547.50", 40)]),
+GEMEL = _words([                                      # invented names, numbers and amounts, laid out like a fund page
+    (150, [("פלוני", 400), ("אלמוני", 340), ("לדוגמה", 300)]),
+    (230, [("₪5,000.50", 40)]),
     (350, [("קופות", 400), ("גמל/קרנות", 340), ("השתלמות", 280)]),
-    (415, [("₪130,209.72", 40)]),
+    (415, [("₪3,000.00", 40)]),
     (470, [("נכון", 400), ("לתאריך", 360), ("30.10.26", 300)]),
     (580, [("כלל", 400), ("השתלמות", 340)]),
-    (628, [("10296907", 400)]),
-    (693, [("₪86,514.85", 40)]),
+    (628, [("70000003", 400)]),
+    (693, [("₪1,200.00", 40)]),
     (748, [("קרן", 400), ("השתלמות", 340)]),
     (940, [("קרן", 400), ("השתלמות", 340), ("לאקדמאים", 280)]),
-    (990, [("45398021", 400)]),
-    (1055, [("₪22,705.48", 40)]),
+    (990, [("70000001", 400)]),
+    (1055, [("₪800.25", 40)]),
     (1105, [("קרן", 400), ("השתלמות", 340)]),
     (1300, [("קרן", 400), ("השתלמות", 340), ("לאקדמאים", 280)]),
-    (1350, [("45398023", 400)]),
-    (1415, [("₪20,989.39", 40)]),
+    (1350, [("70000002", 400)]),
+    (1415, [("₪999.75", 40)]),
 ])
 
 
@@ -916,10 +916,10 @@ def test_a_name_above_its_amount_is_read_and_a_heading_equal_to_the_sum_is_a_tot
     from ftracker import screens
     got = screens.extract(GEMEL)
     by = {r["amount"]: r for r in got}
-    assert by[130209.72]["total"] is True                                   # the section heading is the sum of the three funds
-    for v, name in ((86514.85, "כלל השתלמות"), (22705.48, "45398021"), (20989.39, "45398023")):
+    assert by[3000.00]["total"] is True                                     # the section heading is the sum of the three funds
+    for v, name in ((1200.00, "כלל השתלמות"), (800.25, "70000001"), (999.75, "70000002")):
         assert not by[v]["total"] and name in by[v]["label"]
-    assert not by[27547.50]["total"]                                       # the bank balance at the top is a line of its own
+    assert not by[5000.50]["total"]                                        # the bank balance at the top is a line of its own
     assert screens.find_date(GEMEL) == "2026-10-30"
 
 

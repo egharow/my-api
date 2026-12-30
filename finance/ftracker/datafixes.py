@@ -36,8 +36,23 @@ def pending(conn: sqlite3.Connection, app_dir: Path) -> list[dict]:
     return [e for e in _entries(app_dir) if not _done(conn, e["id"])]
 
 
+_QUOTES = str.maketrans({"״": '"', "”": '"', "“": '"', "׳": "'", "’": "'", "‘": "'"})
+
+
+def _same_name(s: str) -> str:
+    """Hebrew names are typed with different quote marks (מח"ר or מח״ר): treat them as the same name."""
+    return " ".join(s.translate(_QUOTES).split())
+
+
 def _account(conn, label: str):
-    return conn.execute("SELECT id FROM accounts WHERE label = ? ORDER BY active DESC, id LIMIT 1", (label,)).fetchone()
+    row = conn.execute("SELECT id FROM accounts WHERE label = ? ORDER BY active DESC, id LIMIT 1", (label,)).fetchone()
+    if row:
+        return row
+    want = _same_name(label)
+    for r in conn.execute("SELECT id, label FROM accounts ORDER BY active DESC, id"):
+        if _same_name(r["label"]) == want:
+            return conn.execute("SELECT id FROM accounts WHERE id = ?", (r["id"],)).fetchone()
+    return None
 
 
 def _run(conn: sqlite3.Connection, e: dict, today: date) -> str:

@@ -161,7 +161,7 @@ def test_duplicate_leumi_accounts_are_merged_with_their_balances(tmp_path):
     from ftracker import balances
     conn = db.connect(tmp_path / "m.db")
     a = accounts.add_account(conn, "bank", "manual", "לאומי")
-    b = accounts.add_account(conn, "bank", "leumi", "Leumi 5939")
+    b = accounts.add_account(conn, "bank", "leumi", "Leumi 7777")
     balances.set_balance_for(conn, a, 100.0, "2026-01-01")
     balances.set_balance_for(conn, b, 250.0, "2026-02-01")
     assert firstrun.merge_duplicate_leumi(conn) is True
