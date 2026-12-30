@@ -144,6 +144,12 @@ def charges_page(conn: sqlite3.Connection, ctx: Ctx, safe: str, words: list | No
                  f'<button class="quiet" formaction="/screens/skip" formnovalidate>Not now, I am done with this picture</button></p>', "")
     form = form.replace('<form method="post"', '<form id="chg" method="post"', 1)
     notice = f'<p class="banner">{esc(note)}</p>' if note else ""
+    ready, _why = ocr.status()
+    if not ready and ocr.sys.platform == "win32":
+        notice += ('<div class="card" style="margin-bottom:12px"><h2>Let the app read the picture for you</h2>'
+                   '<p class="muted">Text recognition is not turned on yet. It is a one-time step: about 10 MB downloaded from the internet. '
+                   'After that, charge pictures that add up to their own total are imported by themselves, and the others open here already filled in.</p>'
+                   + _form(ctx, "/screens/install", '<button>Turn on text recognition</button>', "inline") + "</div>")
     title = f'Charges on {esc(got["card_text"])}' if got["card_text"] else "Card charges"
     return layout(conn, ctx, "/screens", "Screenshot",
                   f'<p><a href="/screens">← Screenshots</a></p><h1>{title}</h1>{notice}'

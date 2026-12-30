@@ -326,3 +326,15 @@ def test_nothing_is_marked_tried_while_text_recognition_is_off(home, conn, monke
     get(app, "/upload")
     monkeypatch.setattr(ocr, "read_words", lambda p: (screen(), ""))                              # recognition is turned on afterwards
     assert "imported automatically" in text(get(app, "/upload")) and screens.waiting_names(home) == []
+
+
+def test_the_charges_page_offers_to_turn_on_text_recognition_when_it_is_off(app, home, monkeypatch):
+    import types
+    monkeypatch.setattr(ocr, "read_words", lambda path: (None, "Not turned on yet."))
+    monkeypatch.setattr(ocr, "status", lambda: (False, "Not turned on yet."))
+    monkeypatch.setattr(ocr, "sys", types.SimpleNamespace(platform="win32"))
+    name = _drop(home, "off.png", b"\x89PNG-off")
+    page = text(get(app, f"/screen/{quote(name)}?as=charges"))
+    assert "Turn on text recognition" in page and "/screens/install" in page and "Nothing could be read automatically" in page
+    monkeypatch.setattr(ocr, "status", lambda: (True, "Ready."))
+    assert "Turn on text recognition" not in text(get(app, f"/screen/{quote(name)}?as=charges"))
