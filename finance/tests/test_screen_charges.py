@@ -338,3 +338,15 @@ def test_the_charges_page_offers_to_turn_on_text_recognition_when_it_is_off(app,
     assert "Turn on text recognition" in page and "/screens/install" in page and "Nothing could be read automatically" in page
     monkeypatch.setattr(ocr, "status", lambda: (True, "Ready."))
     assert "Turn on text recognition" not in text(get(app, f"/screen/{quote(name)}?as=charges"))
+
+
+def test_the_balances_page_offers_it_too_when_recognition_is_off(app, home, monkeypatch):
+    import types
+    monkeypatch.setattr(ocr, "read_words", lambda path: (None, "Not turned on yet."))
+    monkeypatch.setattr(ocr, "status", lambda: (False, "Not turned on yet."))
+    monkeypatch.setattr(ocr, "sys", types.SimpleNamespace(platform="win32"))
+    name = _drop(home, "bal.png", b"\x89PNG-bal")
+    page = text(get(app, f"/screen/{quote(name)}"))
+    assert "Check the numbers against the picture" in page and "Turn on text recognition" in page and "Read it as charges" in page
+    monkeypatch.setattr(ocr, "sys", types.SimpleNamespace(platform="linux"))
+    assert "Turn on text recognition" not in text(get(app, f"/screen/{quote(name)}"))                # only Windows has it

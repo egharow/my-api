@@ -34,6 +34,18 @@ def list_page(conn: sqlite3.Connection, ctx: Ctx, home: Home) -> str:
     return layout(conn, ctx, "/screens", "Balance screenshots", body)
 
 
+def _turn_on_card(ctx: Ctx) -> str:
+    """When text recognition is off (Windows only), a clear button to turn it on, right where you are stuck."""
+    ready, _why = ocr.status()
+    if ready or ocr.sys.platform != "win32":
+        return ""
+    return ('<div class="card" style="margin-bottom:12px"><h2>Let the app read the picture for you</h2>'
+            '<p class="muted">Text recognition is not turned on yet, so nothing in your pictures can be read. It is a one-time step: about 10 MB '
+            'downloaded from the internet. After that, charge pictures that add up to their own total are imported by themselves, balances are '
+            'filled in for you to approve, and doubtful pictures open here already filled in.</p>'
+            + _form(ctx, "/screens/install", '<button>Turn on text recognition</button>', "inline") + "</div>")
+
+
 def review_page(conn: sqlite3.Connection, ctx: Ctx, home: Home, name: str, q: dict | None = None) -> str:
     q = q or {}
     safe = screens.safe_name(name)
@@ -79,6 +91,7 @@ def review_page(conn: sqlite3.Connection, ctx: Ctx, home: Home, name: str, q: di
                  '<p class="row" style="margin-top:12px"><button>Approve and save the ticked balances</button> '
                  f'<button class="quiet" formaction="/screens/skip">Not now, I am done with this picture</button></p>')
     notice = f'<p class="banner">{esc(note)}</p>' if note else ""
+    notice += _turn_on_card(ctx)
     notice += (f'<p class="cap">Is this a list of card charges, not balances? <a href="/screen/{quote(safe)}?as=charges">Read it as charges</a>.</p>')
     return layout(conn, ctx, "/screens", "Screenshot",
                   f'<p><a href="/screens">← Screenshots</a></p><h1>Check the numbers against the picture</h1>{notice}'
@@ -144,12 +157,7 @@ def charges_page(conn: sqlite3.Connection, ctx: Ctx, safe: str, words: list | No
                  f'<button class="quiet" formaction="/screens/skip" formnovalidate>Not now, I am done with this picture</button></p>', "")
     form = form.replace('<form method="post"', '<form id="chg" method="post"', 1)
     notice = f'<p class="banner">{esc(note)}</p>' if note else ""
-    ready, _why = ocr.status()
-    if not ready and ocr.sys.platform == "win32":
-        notice += ('<div class="card" style="margin-bottom:12px"><h2>Let the app read the picture for you</h2>'
-                   '<p class="muted">Text recognition is not turned on yet. It is a one-time step: about 10 MB downloaded from the internet. '
-                   'After that, charge pictures that add up to their own total are imported by themselves, and the others open here already filled in.</p>'
-                   + _form(ctx, "/screens/install", '<button>Turn on text recognition</button>', "inline") + "</div>")
+    notice += _turn_on_card(ctx)
     title = f'Charges on {esc(got["card_text"])}' if got["card_text"] else "Card charges"
     return layout(conn, ctx, "/screens", "Screenshot",
                   f'<p><a href="/screens">← Screenshots</a></p><h1>{title}</h1>{notice}'
