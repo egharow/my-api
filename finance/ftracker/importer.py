@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from . import categorize, reconcile, splits
+from . import balances, categorize, reconcile, splits
 from . import discrepancies as dx
 from .archive import plan_path
 from . import booking
@@ -315,6 +315,10 @@ def import_inbox(home: Home, conn: sqlite3.Connection, today: date | None = None
         report.batch_id = None
     if report.batch_id is not None:
         reconcile.run(conn, report.batch_id, today.isoformat())
+        try:
+            balances.sync_from_statements(conn)              # bank balances follow the newest bank statement
+        except sqlite3.Error:
+            pass
     if report.imported:
         from . import cloudbackup
         cloudbackup.after_import(conn, home)          # keep the originals and the database in your backup folder too

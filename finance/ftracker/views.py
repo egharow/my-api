@@ -932,7 +932,7 @@ def balances_page(conn: sqlite3.Connection, ctx: Ctx, q: dict | None = None) -> 
         stale = l and l["as_of"] < _days_ago(ctx.today, balances.STALE_DAYS)
         (rows if n < above else folded_rows).append(f'<tr data-i={n} data-name="{esc(a["label"].lower())}" data-owner="{esc(a["owner"] or "")}"{" data-fold=1" if n >= above else ""}{" data-done=1" if a["id"] in done_now else ""}><td dir="auto">{esc(a["label"])}</td><td>{esc(a["kind"])}</td><td>{esc(a["owner"] or "")}</td>'
                     f'<td class="n">{esc(money(l["amount"], l["currency"]) if l else "–")}</td>'
-                    f'<td>{esc(l["as_of"]) if l else ""}{" ▲ old" if stale else ""}{" ✔ this month" if a["id"] in done_now else ""}</td>'
+                    f'<td>{esc(l["as_of"]) if l else ""}{" ▲ old" if stale else ""}{" ✔ this month" if a["id"] in done_now else ""}{" · from statement" if l and l["note"] and str(l["note"]).startswith(balances.STATEMENT_NOTE) else ""}</td>'
                     f'<td><input name="bal_{a["id"]}" inputmode="decimal" size="12" placeholder="new value"> {esc(a["currency"])}</td>'
                     + (f'<td><label class="cap"><input type="checkbox" name="same_{a["id"]}" value="1"> same</label></td>' if l else "<td></td>") + '</tr>')
     toggle = ('<style>#baltable.hide-done tr[data-done]{display:none}.todobar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0;padding:10px 12px;'

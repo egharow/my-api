@@ -162,7 +162,8 @@ def test_balances_accounts_owners_and_auto_link_to_the_real_bank_account(conn, s
     run_import(home, conn, monkeypatch, [("b.pdf", bank_file([(date(2026, 8, 1), "X", 1.0)], last4="4567"))])
     res = sheet_import.save(conn, sheet_import.parse_workbook(sheet))
     leumi = conn.execute("SELECT id FROM accounts WHERE issuer = 'leumi'").fetchone()[0]
-    assert conn.execute("SELECT COUNT(*) FROM balances WHERE account_id = ?", (leumi,)).fetchone()[0] == 2
+    notes = [r[0] for r in conn.execute("SELECT note FROM balances WHERE account_id = ? ORDER BY as_of", (leumi,))]
+    assert len(notes) == 3 and sum(1 for n in notes if n and n.startswith(balances.STATEMENT_NOTE)) == 1      # two from the sheet, one from the bank statement
     assert conn.execute("SELECT COUNT(*) FROM accounts WHERE label = 'לאומי'").fetchone()[0] == 0   # linked, not duplicated
     owner = conn.execute("SELECT o.name FROM accounts a JOIN owners o ON o.id = a.owner_id WHERE a.label = 'שיר פנסיה כלל'").fetchone()[0]
     assert owner == "Shir"

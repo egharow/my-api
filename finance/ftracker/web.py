@@ -1054,6 +1054,7 @@ def _serve(home: Home, port: int, lan: bool, pin: str | None, open_browser: bool
         try:
             booking.repair_continued_charges(conn)           # instalments without a marker count in the month they are billed
             categorize.repair_transfer_kinds(conn)           # lines you filed under savings or transfers are treated as transfers
+            balances.sync_from_statements(conn)              # bank balances follow the newest bank statement
         except sqlite3.Error:
             pass
         phone_on = conn.execute("SELECT value FROM settings WHERE key = 'phone_access'").fetchone()

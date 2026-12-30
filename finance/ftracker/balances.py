@@ -1,5 +1,6 @@
 """Balances you type in (pension, savings, investments, property...) and net worth from them."""
 import sqlite3
+from collections import Counter
 from datetime import date, timedelta
 
 from . import fx
@@ -31,11 +32,59 @@ def set_balance_for(conn: sqlite3.Connection, account_id: int, amount: float, as
     conn.commit()
 
 
+STATEMENT_NOTE = "from the bank statement ending "
+
+
+def _statement_closing(conn: sqlite3.Connection, account_id: int):
+    """(closing balance, as-of date) from the newest bank statement lines, or None when it cannot be told exactly:
+    no running balance in the statements, a line that was split, lines on the newest day that do not chain to one
+    closing balance, or an open 'running balance does not add up' problem on one of the account's statements."""
+    row = conn.execute("SELECT MAX(txn_date) FROM transactions WHERE account_id = ? AND balance_after IS NOT NULL", (account_id,)).fetchone()
+    if not row or not row[0]:
+        return None
+    day = row[0]
+    if conn.execute("""SELECT 1 FROM discrepancies d JOIN statements s ON d.fingerprint = 'chain:' || s.id
+                       WHERE d.type = 'balance_chain' AND d.status = 'open' AND s.account_id = ?""", (account_id,)).fetchone():
+        return None
+    lines = conn.execute("""SELECT amount, balance_after, split_of, split_total FROM transactions
+                            WHERE account_id = ? AND txn_date = ? AND balance_after IS NOT NULL""", (account_id, day)).fetchall()
+    if any(r["split_of"] is not None or r["split_total"] is not None for r in lines):
+        return None
+    after = Counter(round(r["balance_after"], 2) for r in lines)
+    before = Counter(round(r["balance_after"] - r["amount"], 2) for r in lines)
+    closing = after - before                                     # the balance no other line starts from: the last one of the day
+    if len(closing) != 1 or sum(closing.values()) != 1:
+        return None
+    end = conn.execute("SELECT MAX(period_end) FROM statements WHERE account_id = ?", (account_id,)).fetchone()[0]
+    return next(iter(closing)), max(day, end or day)
+
+
+def sync_from_statements(conn: sqlite3.Connection, account_ids: list[int] | None = None) -> list[str]:
+    """Bank balances come from the bank statements: the closing balance of the newest statement is saved as that account's balance
+    on that date. It only ever adds a newer balance; a balance you typed (or one already saved for that date or later) is never touched.
+    Safe to run again and again. Returns one line per balance it added."""
+    out = []
+    today = date.today().isoformat()
+    for a in conn.execute("SELECT id, label FROM accounts WHERE kind = 'bank' AND active = 1 AND (closed_on IS NULL OR closed_on > ?)", (today,)).fetchall():
+        if account_ids is not None and a["id"] not in account_ids:
+            continue
+        got = _statement_closing(conn, a["id"])
+        if not got:
+            continue
+        amount, as_of = got
+        last = conn.execute("SELECT MAX(as_of) FROM balances WHERE account_id = ?", (a["id"],)).fetchone()[0]
+        if last and last >= as_of:
+            continue
+        set_balance_for(conn, a["id"], amount, as_of, None, None, STATEMENT_NOTE + as_of)
+        out.append(f"{a['label']}: {amount:,.2f} as of {as_of}")
+    return out
+
+
 def latest(conn: sqlite3.Connection, as_of: str | None = None):
     as_of = as_of or date.today().isoformat()
     return conn.execute(
         """SELECT a.id AS account_id, a.label, a.kind, a.currency AS account_currency, a.in_wealth, a.sort_order, o.name AS owner,
-                  b.as_of, b.amount, b.currency
+                  b.as_of, b.amount, b.currency, b.note
            FROM accounts a LEFT JOIN owners o ON o.id = a.owner_id
            JOIN balances b ON b.id = (SELECT id FROM balances WHERE account_id = a.id AND as_of <= ?
                                       ORDER BY as_of DESC LIMIT 1)
