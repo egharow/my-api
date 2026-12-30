@@ -16,7 +16,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import alerts, appmode, errorlog, booking, ocr, balances, categorize, budgets, cash, closing, cloudbackup, commits, datafixes, firstrun, fx, goals, importer, sheet_import, screens, sheetsync, phone_cloud, starter, summary, trips, watchfolder, uploads, views, views_home, views_budget, views_close, views_files, views_overview, views_recurring, views_screens, views_setup, views_transactions, views_sim, views_trips, views_year, views_trends, views_check, checks, splits, regulars, servermode, driveserver, leftovers
+from . import alerts, appmode, errorlog, booking, ocr, balances, categorize, budgets, cash, closing, cloudbackup, commits, datafixes, firstrun, fx, goals, importer, sheet_import, screens, sheetsync, phone_cloud, starter, summary, trips, watchfolder, uploads, views, views_home, views_budget, views_close, views_files, views_overview, views_recurring, views_screens, views_setup, views_transactions, views_sim, views_trips, views_year, views_trends, views_check, checks, splits, regulars, servermode, driveserver, leftovers, screens_txns
 from . import accounts as accounts_mod
 from . import discrepancies as dx
 from .config import Home, migrate_legacy
@@ -274,7 +274,7 @@ class App:
         if path == "/screens":
             return _html(200, views_screens.list_page(conn, ctx, self.home))
         if path.startswith("/screen/"):
-            return _html(200, views_screens.review_page(conn, ctx, self.home, unquote(path[8:])))
+            return _html(200, views_screens.review_page(conn, ctx, self.home, unquote(path[8:]), q))
         if path.startswith("/screens/file/"):
             name = screens.safe_name(unquote(path[14:]))
             f = screens.dir_of(self.home) / (name or "")
@@ -792,6 +792,44 @@ class App:
                 if name and f.is_file():
                     screens.mark_done(conn, f)
                 return self._redirect("/", f"{n} balance(s) saved from the screenshot")
+            if path == "/screens/charges/approve":
+                name = screens.safe_name(form.get("image", ""))
+                f = screens.dir_of(self.home) / (name or "")
+                back = "/screen/" + quote(name or "") + "?as=charges"
+                if not name or not f.is_file():
+                    return self._redirect("/upload", "That picture is not waiting any more.", err=True)
+                try:
+                    last4 = form.get("last4", "").strip()
+                    if not (last4.isdigit() and len(last4) == 4):
+                        raise ValueError("Type the last 4 digits of the card.")
+                    if form.get("issuer") not in ("isracard", "amex", "cal", "max"):
+                        raise ValueError("Pick the card company.")
+                    billing = date.fromisoformat(form.get("billing", ""))
+                    stated = float(form["stated"].replace(",", "").replace("₪", "").strip()) if form.get("stated", "").strip() else None
+                    lines = []
+                    for i in range(int(form.get("n", "0"))):
+                        if form.get(f"r{i}_on") != "1" or not (form.get(f"r{i}_name", "").strip() or form.get(f"r{i}_amount", "").strip()):
+                            continue
+                        raw = form.get(f"r{i}_amount", "").replace(",", "").replace("₪", "").replace("\u200e", "").strip()
+                        if raw.startswith("(") and raw.endswith(")"):
+                            raw = "-" + raw[1:-1]
+                        lines.append({"date": date.fromisoformat(form.get(f"r{i}_date", "")), "description": form.get(f"r{i}_name", ""),
+                                      "amount": float(raw), "note": form.get(f"r{i}_note", "")})
+                    if not any(ln["amount"] for ln in lines):
+                        raise ValueError("Nothing is ticked, or every amount is zero.")
+                except (ValueError, KeyError):
+                    return self._redirect(back, "Every ticked line needs a date and an amount, and the card, its last 4 digits and the billing date must be filled in.", err=True)
+                acct = screens_txns.find_account(conn, last4)
+                parsed = screens_txns.to_parsed(acct["issuer"] if acct and acct["issuer"] != "manual" else form["issuer"], last4,
+                                                acct["label"] if acct else "", billing, stated, lines)
+                res = importer.import_parsed(self.home, conn, parsed, f, date.fromisoformat(self._today()))
+                if res.status == "duplicate":
+                    screens.mark_done(conn, f)
+                    return self._redirect("/upload", "That picture was already imported, so nothing was added twice.", err=True)
+                screens.mark_done(conn, f)
+                msg = (f"{res.new_txns} charge(s) saved for the card ending {last4}, billed {billing:%d/%m/%Y}"
+                       + (f"; {res.skipped_txns} were already here from a statement" if res.skipped_txns else "") + ".")
+                return self._redirect("/review" if res.new_txns else "/upload", msg)
             if path == "/setting/card-basis":
                 n = booking.set_basis(conn, form.get("basis", ""))
                 return self._redirect(form.get("next") if form.get("next") in ("/", "/setup") else "/setup",

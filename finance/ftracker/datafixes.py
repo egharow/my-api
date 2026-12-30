@@ -6,7 +6,7 @@ Actions: card_payer, transfer_rule, incoming_from, set_card_basis, clean_descrip
 import json
 import sqlite3
 import traceback
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from . import accounts, balances, categorize
@@ -149,6 +149,16 @@ def _run(conn: sqlite3.Connection, e: dict, today: date) -> str:
         conn.execute("UPDATE accounts SET owner_id = ? WHERE id = ?", (accounts.owner_id(conn, e["owner"]), acct[0]))
         conn.commit()
         return f"{e['label']} now belongs to {e['owner']}"
+    if action == "close_account":
+        acct = _account(conn, e["label"])
+        if not acct:
+            return f"skipped: no account called {e['label']}"
+        on = e.get("on")
+        if not on:                                              # default: the day after its newest statement, so every statement it did have is still expected
+            last = conn.execute("SELECT MAX(billing_date) FROM statements WHERE account_id = ?", (acct[0],)).fetchone()[0]
+            on = (date.fromisoformat(last) + timedelta(days=1)).isoformat() if last else date.today().isoformat()
+        accounts.close_account(conn, acct[0], on)
+        return f"{e['label']} closed from {on}: no more statements are asked for"
     if action == "activate_account":
         acct = _account(conn, e["label"])
         if not acct:

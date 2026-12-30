@@ -98,8 +98,21 @@ def _dedupe_key(account_id: int, kind: str, t: ParsedTxn, billing: date | None) 
     return f"{kind}|{account_id}|{t.txn_date}|{norm_description(t.description)}|{t.amount:.2f}|{bal}|{t.voucher or ''}|{billing}"
 
 
+def _twins(conn, account_id: int, st: ParsedStatement, source: str | None) -> dict:
+    """Card lines already stored for this card and billing month that came the OTHER way (a screenshot of the charges vs a
+    statement file), counted by (purchase date, amount). The same charge arriving both ways is then added only once."""
+    if st.account_kind != "card" or not st.billing_date:
+        return {}
+    rows = conn.execute(
+        """SELECT txn_date, ROUND(COALESCE(split_total, amount), 2) AS amt, COUNT(*) AS n FROM transactions
+           WHERE account_id = ? AND substr(billing_date, 1, 7) = ? AND split_of IS NULL
+             AND (COALESCE(source, 'file') = 'screenshot') != ?
+           GROUP BY txn_date, amt""", (account_id, st.billing_date.isoformat()[:7], int(source == "screenshot"))).fetchall()
+    return {(r["txn_date"], r["amt"]): r["n"] for r in rows}
+
+
 def _insert_statement(conn, batch_id: int, source_file_id: int, st: ParsedStatement,
-                      account_id: int) -> tuple[int, int, int]:
+                      account_id: int, source: str | None = None) -> tuple[int, int, int]:
     """Returns (statement_id, new_txns, skipped_txns)."""
     stmt = None
     if st.billing_date:
@@ -107,7 +120,9 @@ def _insert_statement(conn, batch_id: int, source_file_id: int, st: ParsedStatem
                             (account_id, st.billing_date.isoformat())).fetchone()
     if stmt:
         statement_id = stmt["id"]
-        if st.stated_total is not None and abs((stmt["stated_total"] or 0) - st.stated_total) > 0.005:
+        if st.stated_total is not None and stmt["stated_total"] is None:
+            conn.execute("UPDATE statements SET stated_total = ? WHERE id = ?", (st.stated_total, statement_id))   # a screenshot came first: the file brings the total
+        elif st.stated_total is not None and abs((stmt["stated_total"] or 0) - st.stated_total) > 0.005:
             dx.raise_item(
                 conn, f"stmt_changed:{statement_id}", "statement_changed",
                 f"A newer file for the same billing date shows a different total "
@@ -128,7 +143,13 @@ def _insert_statement(conn, batch_id: int, source_file_id: int, st: ParsedStatem
     chosen = booking.basis(conn)
     mem = categorize.memory(conn)             # read your history once for the whole statement
     split_rules = splits.rules(conn)
+    twins = _twins(conn, account_id, st, source)
     for t in st.txns:
+        twin = (t.txn_date.isoformat(), round(t.amount, 2))
+        if twins.get(twin):
+            twins[twin] -= 1
+            skipped += 1                      # already here from the other source (screenshot of the charges vs statement file)
+            continue
         if st.account_kind == "bank" and t.balance_after is not None and conn.execute(
                 "SELECT 1 FROM transactions WHERE account_id = ? AND txn_date = ? AND (amount = ? OR split_total = ?) AND balance_after = ?",
                 (account_id, t.txn_date.isoformat(), t.amount, t.amount, t.balance_after)).fetchone():
@@ -144,15 +165,15 @@ def _insert_statement(conn, batch_id: int, source_file_id: int, st: ParsedStatem
                    (batch_id, account_id, statement_id, dedupe_key, txn_date, billing_date, budget_month,
                     description, description_norm, detail, amount, currency, orig_amount, orig_currency,
                     fx_rate, voucher, balance_after, is_recurring, instalment_no, instalment_total,
-                    instalment_full, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    instalment_full, created_at, source)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (batch_id, account_id, statement_id, key, t.txn_date.isoformat(),
                  st.billing_date and st.billing_date.isoformat(), month_basis[:7],
                  t.description, norm_description(t.description), t.detail, t.amount, t.currency,
                  t.orig_amount, t.orig_currency,
                  (t.amount / t.orig_amount) if t.orig_amount and t.orig_currency != t.currency else None,
                  t.voucher, t.balance_after, int(t.is_recurring), t.instalment_no, t.instalment_total,
-                 t.instalment_full, now()))
+                 t.instalment_full, now(), source))
         except sqlite3.IntegrityError:
             skipped += 1
             continue
@@ -302,3 +323,54 @@ def import_inbox(home: Home, conn: sqlite3.Connection, today: date | None = None
     except sqlite3.Error:
         pass
     return report
+
+
+def import_parsed(home: Home, conn: sqlite3.Connection, parsed: ParsedFile, path: Path, today: date | None = None,
+                  source: str | None = "screenshot") -> FileResult:
+    """Import a statement that was read some other way (a screenshot you checked). The original file is archived like any statement."""
+    today = today or date.today()
+    home.ensure()
+    digest = sha256(path)
+    if conn.execute("SELECT 1 FROM source_files WHERE sha256 = ?", (digest,)).fetchone():
+        return FileResult(path.name, "duplicate", "this picture was already imported")
+    make_backup(conn, home, "pre-import")
+    prune(home)
+    batch_id = conn.execute("INSERT INTO batches (created_at) VALUES (?)", (now(),)).lastrowid
+    conn.commit()
+    archived: Path | None = None
+    try:
+        account_ids = [ensure_account(conn, st) for st in parsed.statements]
+        start, end = parsed.period
+        archived = plan_path(home, parsed, path, _planned_names(conn, parsed))
+        archived.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, archived)
+        sf_id = conn.execute(
+            """INSERT INTO source_files (sha256, original_name, issuer, file_kind, archived_path, period_start, period_end, batch_id, imported_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (digest, path.name, parsed.issuer, parsed.file_kind, str(archived.relative_to(home.root)), start and start.isoformat(),
+             end and end.isoformat(), batch_id, now())).lastrowid
+        new = skipped = 0
+        for st, acct in zip(parsed.statements, account_ids):
+            statement_id, n, s = _insert_statement(conn, batch_id, sf_id, st, acct, source)
+            new += n
+            skipped += s
+            label = conn.execute("SELECT label FROM accounts WHERE id = ?", (acct,)).fetchone()[0]
+            _check_statement(conn, batch_id, statement_id, st, label)
+        audit(conn, "file_imported", "source_file", sf_id, f"{path.name}: {new} new, {skipped} already known", "import")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        if archived and archived.exists():
+            try:
+                archived.unlink()
+            except OSError:
+                pass
+        raise
+    reconcile.run(conn, batch_id, today.isoformat())
+    from . import cloudbackup
+    cloudbackup.after_import(conn, home)
+    try:
+        booking.repair_continued_charges(conn)
+    except sqlite3.Error:
+        pass
+    return FileResult(path.name, "imported", f"{parsed.issuer} {parsed.file_kind}", new, skipped, str(archived.relative_to(home.root)))

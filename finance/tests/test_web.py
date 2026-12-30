@@ -661,8 +661,8 @@ def test_screenshots_in_the_drive_folder_arrive_by_themselves_like_statements(ap
     assert screens.waiting_names(home) == ["balances.png"]
     assert watchfolder.scan(conn, home, force=True).startswith("Nothing new") or screens.waiting_names(home) == ["balances.png"]    # not picked up twice
     assert len(screens.waiting_names(home)) == 1
-    assert "balance screenshot(s) to check" in text(get(app, "/"))                       # in the to-do list, like statements
-    assert "balance screenshot(s) to check" in text(get(app, "/upload"))
+    assert "screenshot(s) to check" in text(get(app, "/"))                       # in the to-do list, like statements
+    assert "screenshot(s) to check" in text(get(app, "/upload"))
     # it is read and approved on the side-by-side page, and then it is gone and is not picked up again
     res = post(app, "/screens/skip", {"image": "balances.png"})
     assert screens.waiting_names(home) == [] and (home.root / "screens" / "done" / "balances.png").exists()

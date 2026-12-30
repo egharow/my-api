@@ -32,11 +32,12 @@ def expected_files(conn: sqlite3.Connection, today: str) -> list[dict]:
         day = Counter(d.day for d in stmts).most_common(1)[0][0]
         covered = {r[0] for r in conn.execute("SELECT month FROM coverage WHERE account_id = ?", (card["id"],))}
         have = {(d.year, d.month) for d in stmts}
+        closed = _closed_on(card)
         for y, m in _months_between(min(stmts), now_d):
             if (y, m) in have or f"{y:04d}-{m:02d}" in covered or f"{y:04d}-{m:02d}" in history:
                 continue
             due = date(y, m, min(day, 28))
-            if due >= now_d:
+            if due >= now_d or (closed and due >= closed):
                 continue
             late = (now_d - due).days > 3
             items.append({"source": card["label"], "period": f"{y:04d}-{m:02d}",
@@ -79,6 +80,13 @@ EXTRA_SOURCES = [
      "detail": "make it required once you use it; upload its first export so the app can learn to read it"},
     {"name": "Shir's Leumi account", "kind": "bank", "issuer": "leumi", "owner": "Shir", "optional": True},
 ]
+
+
+def _closed_on(account) -> date | None:
+    try:
+        return date.fromisoformat(account["closed_on"]) if account["closed_on"] else None
+    except (KeyError, IndexError, ValueError, TypeError):
+        return None
 
 
 def _month_label(y: int, m: int) -> str:
@@ -144,6 +152,9 @@ def checklist(conn: sqlite3.Connection, today: str) -> dict:
                     continue
                 got = _has_statement(conn, a["id"], y, m, covered)
                 due = date(y, m, min(day, 28))
+                closed = _closed_on(a)
+                if not got and closed and due >= closed:
+                    continue                                   # the card was closed before this statement would come
                 if got:
                     cards.append({"label": a["label"], "month": f"{y:04d}-{m:02d}", "status": "done", "detail": got})
                 elif due > now_d:
@@ -272,6 +283,8 @@ def history(conn: sqlite3.Connection, today: str, max_months: int = 24) -> list[
                     items.append({"label": a["label"], "status": "done", "detail": "statement imported"})
                 elif key in hist:
                     items.append({"label": a["label"], "status": "done", "detail": "already in your history"})
+                elif _closed_on(a) and date(y, m, 1) >= _closed_on(a):
+                    continue                                   # the card was closed before this month
                 else:
                     items.append({"label": a["label"], "status": "optional" if optional else "todo", "detail": "no statement for this month"})
             else:

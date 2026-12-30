@@ -137,7 +137,7 @@ def upload_page(conn: sqlite3.Connection, ctx: Ctx) -> str:
     elif dl and folder and Path(folder).resolve() == dl.resolve():
         watch = ('<p class="muted">✔ Watching your Downloads folder: a statement you download there is imported by itself. '
                  + _form(ctx, "/watch/check", '<button class="quiet">Check it now</button>', "inline") + "</p>")
-    shots = (f'<div class="banner"><b>{len(ctx.screens_waiting)} balance screenshot(s) to check.</b> '
+    shots = (f'<div class="banner"><b>{len(ctx.screens_waiting)} screenshot(s) to check</b> (balances or card charges). '
              f'<a href="/screen/{esc(ctx.screens_waiting[0])}">Open the first one</a></div>' if ctx.screens_waiting else "")
     nxt = (f'<p><a href="/review"><button>Next: confirm {c["review"]} categories</button></a></p>' if c["review"] else
            '<p><a href="/"><button class="quiet">Back to this round</button></a></p>')

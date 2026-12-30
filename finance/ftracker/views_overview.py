@@ -161,7 +161,7 @@ def _tasks(conn: sqlite3.Connection, ctx: Ctx) -> str:
     if n_fl:
         chips.append(f'<a class="chip" href="/check#flagged"><b>{n_fl}</b> flagged expense{"s" if n_fl != 1 else ""}</a>')
     if ctx.screens_waiting:
-        chips.append(f'<a class="chip" href="/screen/{esc(ctx.screens_waiting[0])}"><b>{len(ctx.screens_waiting)}</b> balance screenshot(s) to check</a>')
+        chips.append(f'<a class="chip" href="/screen/{esc(ctx.screens_waiting[0])}"><b>{len(ctx.screens_waiting)}</b> screenshot(s) to check</a>')
     if c["items"]:
         chips.append(f'<a class="chip" href="/items"><b>{c["items"]}</b> to check</a>')
     if drafts:

@@ -19,14 +19,15 @@ def _unique(path: Path) -> Path:
 def plan_path(home: Home, parsed: ParsedFile, original: Path, owners: dict[str, str]) -> Path:
     """owners maps last4 -> owner label (lower-case) for cards whose owner is known."""
     ext = original.suffix.lower()
-    if parsed.file_kind == "card_export":
+    if parsed.file_kind in ("card_export", "card_screenshot"):
         cards = [s for s in parsed.statements]
         month = max(s.billing_date for s in cards).strftime("%Y-%m")
         base = home.archive / "credit-cards" / parsed.issuer
         if len(cards) == 1:
             last4 = cards[0].last4
             folder = f"{last4}-{owners[last4]}" if owners.get(last4) else last4
-            return _unique(base / folder / f"{month}_{parsed.issuer}-{last4}{ext}")
+            shot = "_screenshot" if parsed.file_kind == "card_screenshot" else ""
+            return _unique(base / folder / f"{month}_{parsed.issuer}-{last4}{shot}{ext}")
         tag = "+".join(s.last4 for s in cards)
         return _unique(base / f"{month}_{parsed.issuer}-{tag}{ext}")
     st = parsed.statements[0]
