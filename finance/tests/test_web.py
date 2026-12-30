@@ -868,11 +868,28 @@ def test_balances_can_be_filtered_to_what_was_not_filled_in_this_month(app, conn
     balances.set_balance(conn, "Pension fund", 200, "2026-10-03")              # this month (today is 2026-10-05)
     conn.commit()
     all_ = text(get(app, "/balances"))
-    todo = text(get(app, "/balances?show=todo"))
-    assert "Not updated this month (" in all_ and "Rainy day" in all_ and "Pension fund" in all_
-    assert "bal_" in todo and "Rainy day" in todo.split("Arrange your accounts")[0]
-    assert "Pension fund" not in todo.split("Arrange your accounts")[0]          # the filled one is hidden from the form
-    assert "✔ this month" in all_
+    form = all_.split("Arrange your accounts")[0]
+    assert "Not updated this month (" in form and 'id="onlytodo"' in form and 'id="baltable"' in form
+    assert form.index('id="onlytodo"') < form.index('id="baltable"')                           # the toggle sits right above the table
+    assert "Rainy day" in form and "Pension fund" in form                                      # nothing is removed: the toggle only hides
+    import re
+    assert re.search(r'<tr [^>]*data-done=1[^>]*><td dir="auto">Pension fund', form)               # done this month: the toggle can hide it
+    assert re.search(r'<tr (?![^>]*data-done)[^>]*><td dir="auto">Rainy day', form)                  # still to fill: always shown
+    assert "✔ this month" in all_ and 'id="onlytodo" checked' not in all_
+    assert 'id="onlytodo" checked data-forced=1' in text(get(app, "/balances?show=todo"))      # a link can still open it already filtered
+
+
+def test_balances_can_be_sorted_by_name_or_by_owner_next_to_the_filter(app, conn):
+    accounts.add_account(conn, "bank", "x", "Leumi 4943", "Shir")
+    accounts.add_account(conn, "bank", "x", "ETRADE", "Ely")
+    accounts.add_account(conn, "bank", "x", "Leumi 5939", "Ely")
+    conn.commit()
+    form = text(get(app, "/balances")).split("Arrange your accounts")[0]
+    assert 'id="balsort"' in form and "My own order" in form and "By name (same website together)" in form
+    assert 'value="owner:Ely">By owner: Ely first' in form and 'value="owner:Shir">By owner: Shir first' in form
+    assert form.index('id="balsort"') < form.index('id="baltable"')                           # next to the filter, above the table
+    assert 'data-name="leumi 4943" data-owner="Shir"' in form and 'data-owner="Ely"' in form  # every row carries what sorting needs
+    assert form.count("data-i=") >= 3
 
 
 GEMEL = _words([

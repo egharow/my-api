@@ -930,25 +930,43 @@ def balances_page(conn: sqlite3.Connection, ctx: Ctx, q: dict | None = None) -> 
     for n, a in enumerate(accts):
         l = latest.get(a["id"])
         stale = l and l["as_of"] < _days_ago(ctx.today, balances.STALE_DAYS)
-        if only_todo and a["id"] in done_now:
-            continue
-        (rows if (n < above or only_todo) else folded_rows).append(f'<tr><td dir="auto">{esc(a["label"])}</td><td>{esc(a["kind"])}</td><td>{esc(a["owner"] or "")}</td>'
+        (rows if n < above else folded_rows).append(f'<tr data-i={n} data-name="{esc(a["label"].lower())}" data-owner="{esc(a["owner"] or "")}"{" data-fold=1" if n >= above else ""}{" data-done=1" if a["id"] in done_now else ""}><td dir="auto">{esc(a["label"])}</td><td>{esc(a["kind"])}</td><td>{esc(a["owner"] or "")}</td>'
                     f'<td class="n">{esc(money(l["amount"], l["currency"]) if l else "–")}</td>'
                     f'<td>{esc(l["as_of"]) if l else ""}{" ▲ old" if stale else ""}{" ✔ this month" if a["id"] in done_now else ""}</td>'
                     f'<td><input name="bal_{a["id"]}" inputmode="decimal" size="12" placeholder="new value"> {esc(a["currency"])}</td>'
                     + (f'<td><label class="cap"><input type="checkbox" name="same_{a["id"]}" value="1"> same</label></td>' if l else "<td></td>") + '</tr>')
-    filt = ('<p class="seg"><a class="%s" href="/balances">All accounts (%d)</a> <a class="%s" href="/balances?show=todo">Not updated this month (%d)</a></p>'
-            % ("" if only_todo else "on", len(accts), "on" if only_todo else "", n_todo))
-    if only_todo and not n_todo:
-        filt += '<div class="card"><p>Every account has a balance from this month. ✔</p></div>'
+    toggle = ('<style>#baltable.hide-done tr[data-done]{display:none}.todobar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0;padding:10px 12px;'
+              'border:1px solid var(--border,#ddd);border-radius:10px;background:var(--surface,#fff)}.todobar label{font-weight:600;cursor:pointer}</style>'
+              f'<div class="todobar"><label><input type="checkbox" id="onlytodo"{" checked data-forced=1" if only_todo else ""}> '
+              f'Show only: Not updated this month ({n_todo})</label>'
+              f'<label>Sort <select id="balsort"><option value="order">My own order</option><option value="name">By name (same website together)</option>'
+              + "".join(f'<option value="owner:{esc(o)}">By owner: {esc(o)} first</option>' for o in ctx.owners) + '</select></label>'
+              f'<span class="cap">{len(accts) - n_todo} of {len(accts)} are done this month. Both choices change instantly; nothing you typed is lost.</span></div>'
+              '<p id="alldone" class="chip good" hidden><b>✔</b> Every account has a balance from this month.</p>')
+    toggle_js = ("<script>(function(){var t=document.getElementById('onlytodo'),w=document.getElementById('baltable'),d=document.getElementById('alldone');if(!t||!w)return;"
+                 "function apply(){var on=t.checked;w.classList.toggle('hide-done',on);w.querySelectorAll('details.fold').forEach(function(x){if(on)x.open=true;});"
+                 "if(d)d.hidden=!(on&&w.querySelectorAll('tr:not([data-done]) input[name^=bal_]').length===0);"
+                 "try{localStorage.setItem('bal.onlytodo',on?'1':'0')}catch(e){}}"
+                 "var saved=null;try{saved=localStorage.getItem('bal.onlytodo')}catch(e){}if(!t.dataset.forced&&saved==='1')t.checked=true;"
+                 "t.addEventListener('change',apply);apply();"
+                 "var s=document.getElementById('balsort'),main=w.querySelector(':scope > table > tbody'),fb=w.querySelector('details.fold tbody'),fd=w.querySelector('details.fold');"
+                 "var all=Array.prototype.slice.call(w.querySelectorAll('tr[data-i]'));"
+                 "function cmp(a,b){return a.dataset.name.localeCompare(b.dataset.name,['he','en'],{numeric:true,sensitivity:'base'});}"
+                 "function sortBy(m){if(!m||m==='order'){all.slice().sort(function(a,b){return a.dataset.i-b.dataset.i;}).forEach(function(r){(r.dataset.fold&&fb?fb:main).appendChild(r);});if(fd)fd.hidden=false;return;}"
+                 "var rows=all.slice();if(m==='name'){rows.sort(cmp);}else if(m.indexOf('owner:')===0){var f=m.slice(6);rows.sort(function(a,b){"
+                 "var x=a.dataset.owner===f?0:1,y=b.dataset.owner===f?0:1;return (x-y)||a.dataset.owner.localeCompare(b.dataset.owner)||cmp(a,b);});}"
+                 "rows.forEach(function(r){main.appendChild(r);});if(fd)fd.hidden=true;}"
+                 "if(s){var sv=null;try{sv=localStorage.getItem('bal.sort')}catch(e){}if(sv&&Array.prototype.some.call(s.options,function(o){return o.value===sv;}))s.value=sv;"
+                 "s.addEventListener('change',function(){sortBy(s.value);try{localStorage.setItem('bal.sort',s.value)}catch(e){}});sortBy(s.value);}"
+                 "})();</script>")
     banner = (f'<div class="banner">Balances are due{" (last updated " + esc(last) + ")" if last else ""}.</div>' if due else "")
     kinds = "".join(f"<option>{k}</option>" for k in ("bank", "investment", "pension", "savings", "real_estate", "loan", "other"))
     owner_opts = '<option value="">(none)</option>' + "".join(f"<option>{esc(o)}</option>" for o in ctx.owners)
     form = _form(ctx, "/balances",
-                 f'<p>Date of these numbers: <input type="date" name="as_of" value="{esc(ctx.today)}"></p>'
-                 f'<div style="overflow-x:auto"><table><thead><tr><th>Account</th><th>Type</th><th>Owner</th><th class="n">Last value</th><th>As of</th><th>New value</th><th title="Nothing changed since last time">Unchanged?</th></tr></thead>'
+                 f'<p>Date of these numbers: <input type="date" name="as_of" value="{esc(ctx.today)}"></p>{toggle}'
+                 f'<div style="overflow-x:auto" id="baltable"><table><thead><tr><th>Account</th><th>Type</th><th>Owner</th><th class="n">Last value</th><th>As of</th><th>New value</th><th title="Nothing changed since last time">Unchanged?</th></tr></thead>'
                  f'<tbody>{"".join(rows)}</tbody></table>'
-                 + (f'<details style="margin-top:6px"><summary class="muted">{len(folded_rows)} more account(s), shown only when expanded</summary>'
+                 + (f'<details class="fold" style="margin-top:6px"><summary class="muted">{len(folded_rows)} more account(s), shown only when expanded</summary>'
                     f'<table><tbody>{"".join(folded_rows)}</tbody></table></details>' if folded_rows else "")
                  + f'</div><p class="row"><button>Save</button> <button class="quiet" name="same_all" value="1" title="Type the ones that changed, then press this">'
                  f'Save, and keep every other account as it was</button></p>'
@@ -996,7 +1014,7 @@ def balances_page(conn: sqlite3.Connection, ctx: Ctx, q: dict | None = None) -> 
                'The order is saved the moment you drop. Rename, close or delete an account under Edit. <span id="saved" class="chip good" style="border:0"></span></p>'
                f'<ul id="acc-list" class="acc" data-csrf="{esc(ctx.csrf)}">{"".join(items)}</ul></div><script>{arrange_js}</script>')
     return layout(conn, ctx, "/balances", "Balances",
-                  f'<h1>Balances</h1>{banner}{filt}{rate_box}<div class="card">{form}</div>{arrange}<div class="card" style="margin-top:12px"><h2>New account</h2>{add}</div>')
+                  f'<h1>Balances</h1>{banner}{rate_box}<div class="card">{form}</div>{toggle_js}{arrange}<div class="card" style="margin-top:12px"><h2>New account</h2>{add}</div>')
 
 
 def _days_ago(today: str, days: int) -> str:
