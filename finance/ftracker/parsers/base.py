@@ -62,6 +62,7 @@ class ParsedTxn:
     instalment_no: int | None = None
     instalment_total: int | None = None
     instalment_full: float | None = None
+    alt_amount: float | None = None      # the amount before a discount, so the same charge is still recognised in another file
 
 
 @dataclass
@@ -84,6 +85,7 @@ class ParsedFile:
     issuer: str
     file_kind: str             # card_export | bank_statement
     statements: list[ParsedStatement]
+    provisional: bool = False  # lines from a letter for a charge not yet billed: a later statement file replaces them (see importer._twins)
 
     @property
     def period(self) -> tuple[date | None, date | None]:

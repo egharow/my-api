@@ -1,11 +1,11 @@
 from pathlib import Path
 
-from . import amex, cal, isracard, isracard_pdf, leumi_pdf, leumi_xls, onezero
+from . import amex, cal, card_letter, isracard, isracard_pdf, leumi_pdf, leumi_xls, onezero
 from .base import ParseError, ParsedFile
 
 
 # Bump this when a reader is added or improved, so files that could not be read before are tried again.
-PARSERS_VERSION = "4"
+PARSERS_VERSION = "5"
 
 
 class Unrecognised(Exception):
@@ -36,6 +36,9 @@ def parse_file(path: Path) -> ParsedFile:
                 return onezero.parse_rows(rows)
             raise Unrecognised("Excel file is not a known card export layout")
         if ext == ".pdf":
+            letter = card_letter.read_pages(path)
+            if card_letter.looks_like(letter):
+                return card_letter.parse_pages(letter)
             pages = isracard_pdf.read_pages(path)
             if isracard_pdf.looks_like(pages):
                 return isracard_pdf.parse_pages(pages)

@@ -146,6 +146,8 @@ def _insert_statement(conn, batch_id: int, source_file_id: int, st: ParsedStatem
     twins = _twins(conn, account_id, st, source)
     for t in st.txns:
         twin = (t.txn_date.isoformat(), round(t.amount, 2))
+        if not twins.get(twin) and t.alt_amount is not None:
+            twin = (t.txn_date.isoformat(), round(t.alt_amount, 2))
         if twins.get(twin):
             twins[twin] -= 1
             skipped += 1                      # already here from the other source (screenshot of the charges vs statement file)
@@ -279,7 +281,7 @@ def import_inbox(home: Home, conn: sqlite3.Connection, today: date | None = None
             sf_id = cur.lastrowid
             new = skipped = 0
             for st, acct in zip(parsed.statements, account_ids):
-                statement_id, n, s = _insert_statement(conn, batch_id, sf_id, st, acct)
+                statement_id, n, s = _insert_statement(conn, batch_id, sf_id, st, acct, "screenshot" if parsed.provisional else None)   # a letter is provisional, like a screenshot
                 new += n
                 skipped += s
                 label = conn.execute("SELECT label FROM accounts WHERE id = ?", (acct,)).fetchone()[0]
